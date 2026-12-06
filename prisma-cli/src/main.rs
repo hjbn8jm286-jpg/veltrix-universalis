@@ -3,7 +3,8 @@ use std::fs;
 use std::path::Path;
 use std::process::ExitCode;
 
-use prisma_core::{recover, Container, TestSubject, APPEND, READ, WRITE};
+use prisma_core::seal::{OpenPolicy, KDF_DEPLOY_CANDIDATE, KDF_TEST_ONLY};
+use prisma_core::{recover_policy, Container, TestSubject, APPEND, READ, WRITE};
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -22,8 +23,9 @@ fn run(args: &[String]) -> prisma_core::Result<()> {
         "create" => {
             let path = need(args, "--out")?;
             let password = need(args, "--password")?;
-            Container::create(Path::new(&path), password.as_bytes())?;
-            println!("created {path}");
+            let kdf = kdf_of(args)?;
+            Container::create_kdf(Path::new(&path), password.as_bytes(), kdf)?;
+            println!("created {path} kdf={kdf}");
         }
         "inspect" => {
             let path = need(args, "--container")?;
@@ -38,7 +40,7 @@ fn run(args: &[String]) -> prisma_core::Result<()> {
         "verify" => {
             let path = need(args, "--container")?;
             let password = need(args, "--password")?;
-            let container = Container::open(Path::new(&path), password.as_bytes())?;
+            let container = Container::open_policy(Path::new(&path), password.as_bytes(), policy_of(args))?;
             container.verify()?;
             println!("verified generation={}", container.generation());
         }
@@ -55,7 +57,11 @@ fn run(args: &[String]) -> prisma_core::Result<()> {
             println!("imported {}", hex(&id));
         }
         "export" => {
-            let container = Container::open(Path::new(&need(args, "--container")?), need(args, "--password")?.as_bytes())?;
+            let container = Container::open_policy(
+                Path::new(&need(args, "--container")?),
+                need(args, "--password")?.as_bytes(),
+                policy_of(args),
+            )?;
             let partition = need(args, "--partition")?;
             let id = parse_hex16(&need(args, "--id")?)?;
             let output = need(args, "--output")?;
@@ -72,13 +78,18 @@ fn run(args: &[String]) -> prisma_core::Result<()> {
                 &subject_of(args).name,
                 &need(args, "--partition")?,
                 &need(args, "--name")?,
+                policy_of(args),
             )?;
             let output = need(args, "--output")?;
             fs::write(&output, &body).map_err(|e| prisma_core::Error::Io(e.to_string()))?;
             println!("bytes={}", body.len());
         }
         "read" => {
-            let container = Container::open(Path::new(&need(args, "--container")?), need(args, "--password")?.as_bytes())?;
+            let container = Container::open_policy(
+                Path::new(&need(args, "--container")?),
+                need(args, "--password")?.as_bytes(),
+                policy_of(args),
+            )?;
             let id = parse_hex16(&need(args, "--id")?)?;
             let bytes = container.read(&subject_of(args), &need(args, "--partition")?, id)?;
             println!("bytes={}", bytes.len());
@@ -121,7 +132,7 @@ fn run(args: &[String]) -> prisma_core::Result<()> {
         "recover" => {
             let path = need(args, "--container")?;
             let password = need(args, "--password")?;
-            recover(Path::new(&path), password.as_bytes())?;
+            recover_policy(Path::new(&path), password.as_bytes(), policy_of(args))?;
             println!("recovered {path}");
         }
         _ => {
@@ -135,7 +146,28 @@ fn run(args: &[String]) -> prisma_core::Result<()> {
 }
 
 fn open_mut(args: &[String]) -> prisma_core::Result<Container> {
-    Container::open(Path::new(&need(args, "--container")?), need(args, "--password")?.as_bytes())
+    Container::open_policy(
+        Path::new(&need(args, "--container")?),
+        need(args, "--password")?.as_bytes(),
+        policy_of(args),
+    )
+}
+
+fn policy_of(args: &[String]) -> OpenPolicy {
+    if args.iter().any(|a| a == "--allow-test-kdf") {
+        OpenPolicy::TEST
+    } else {
+        OpenPolicy::DEPLOY
+    }
+}
+
+fn kdf_of(args: &[String]) -> prisma_core::Result<u16> {
+    match flag(args, "--kdf").as_deref() {
+        None => Ok(KDF_DEPLOY_CANDIDATE),
+        Some("deploy") => Ok(KDF_DEPLOY_CANDIDATE),
+        Some("test-only") => Ok(KDF_TEST_ONLY),
+        _ => Err(prisma_core::Error::Unsupported("kdf")),
+    }
 }
 
 fn owner() -> TestSubject {

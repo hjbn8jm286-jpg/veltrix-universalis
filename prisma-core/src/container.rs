@@ -40,6 +40,13 @@ pub struct Container {
     signing: SigningKey,
     partitions: BTreeMap<String, Partition>,
     grants: Vec<Grant>,
+    kdf_id: u16,
+}
+
+impl Drop for Container {
+    fn drop(&mut self) {
+        seal::wipe(&mut self.master);
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -52,8 +59,13 @@ pub struct Inspection {
 
 impl Container {
     pub fn create(path: &Path, password: &[u8]) -> Result<Self> {
+        Self::create_kdf(path, password, seal::KDF_DEPLOY_CANDIDATE)
+    }
+
+    pub fn create_kdf(path: &Path, password: &[u8], kdf_id: u16) -> Result<Self> {
+        let _ = seal::kdf_params(kdf_id)?;
         let salt = seal::random::<16>()?;
-        let master = seal::derive_master(password, &salt)?;
+        let master = seal::derive_master(password, &salt, kdf_id, seal::OpenPolicy::TEST)?;
         let mut secret = [0u8; 32];
         getrandom::getrandom(&mut secret).map_err(|_| Error::Random)?;
         let signing = SigningKey::from_bytes(&secret);
@@ -95,6 +107,7 @@ impl Container {
             signing,
             partitions,
             grants,
+            kdf_id,
         };
         container.generation = 1;
         container.write_file(None)?;
@@ -103,12 +116,16 @@ impl Container {
     }
 
     pub fn open(path: &Path, password: &[u8]) -> Result<Self> {
-        Self::load(path, password, true)
+        Self::load(path, password, true, seal::OpenPolicy::DEPLOY)
+    }
+
+    pub fn open_policy(path: &Path, password: &[u8], policy: seal::OpenPolicy) -> Result<Self> {
+        Self::load(path, password, true, policy)
     }
 
     pub fn inspect(path: &Path) -> Result<Inspection> {
         let bytes = fs::read(path).map_err(|e| Error::Io(e.to_string()))?;
-        let body = split(&bytes)?.1;
+        let body = split(&bytes)?.2;
         let value = pbe::decode_exact(body)?;
         let generation = uint_field(&value, "generation")?;
         let adapter = text_field(&value, "adapter")?;
@@ -205,6 +222,17 @@ impl Container {
         self.write_file(None)
     }
 
+    pub fn revoke(
+        &mut self,
+        grantor: &TestSubject,
+        subject: &str,
+        partition: &str,
+        rights: u32,
+    ) -> Result<()> {
+        access::revoke_from(&mut self.grants, &grantor.name, subject, partition, rights)?;
+        self.write_file(None)
+    }
+
     pub fn save_with_budget(&mut self, budget: usize) -> Result<()> {
         self.write_file(Some(budget))
     }
@@ -273,9 +301,9 @@ impl Container {
             self.generation = self.loaded_generation + 1;
         }
         let body = self.encode_body()?;
-        let sig = self.signing.sign(&signed_message(&self.salt, &body)).to_bytes();
+        let sig = self.signing.sign(&signed_message(self.kdf_id, &self.salt, &body)).to_bytes();
         let mut signed = Vec::new();
-        push_frame(&mut signed, &self.salt, &body, &sig);
+        push_frame(&mut signed, self.kdf_id, &self.salt, &body, &sig);
         let tag = seal::mac(&self.master, &signed)?;
         signed.extend_from_slice(&tag);
         write_atomic(&self.path, &signed, budget)?;
@@ -337,10 +365,10 @@ impl Container {
         pbe::encode(&value)
     }
 
-    fn load(path: &Path, password: &[u8], check: bool) -> Result<Self> {
+    fn load(path: &Path, password: &[u8], check: bool, policy: seal::OpenPolicy) -> Result<Self> {
         let bytes = fs::read(path).map_err(|e| Error::Io(e.to_string()))?;
-        let (salt, body, mac_ok_prefix) = split(&bytes)?;
-        let master = seal::derive_master(password, &salt)?;
+        let (kdf_id, salt, body, mac_ok_prefix) = split(&bytes)?;
+        let master = seal::derive_master(password, &salt, kdf_id, policy)?;
         if check {
             check_mac_bytes(&bytes, &master)?;
         }
@@ -403,7 +431,7 @@ impl Container {
             return Err(Error::Integrity);
         }
         let _ = mac_ok_prefix;
-        verify_signature(&salt, body, &bytes, &signing.verifying_key())?;
+        verify_signature(kdf_id, &salt, body, &bytes, &signing.verifying_key())?;
         Ok(Self {
             path: path.to_path_buf(),
             master,
@@ -413,18 +441,23 @@ impl Container {
             signing,
             partitions,
             grants,
+            kdf_id,
         })
     }
 }
 
 pub fn recover(path: &Path, password: &[u8]) -> Result<()> {
+    recover_policy(path, password, seal::OpenPolicy::DEPLOY)
+}
+
+pub fn recover_policy(path: &Path, password: &[u8], policy: seal::OpenPolicy) -> Result<()> {
     let bytes = fs::read(path).map_err(|e| Error::Io(e.to_string()))?;
-    if password_opens(&bytes, password) {
+    if password_opens(&bytes, password, policy) {
         return Ok(());
     }
     let bak = backup_path(path);
     let previous = fs::read(&bak).map_err(|_| Error::NotFound)?;
-    if !password_opens(&previous, password) {
+    if !password_opens(&previous, password, policy) {
         return Err(Error::Integrity);
     }
     write_atomic(path, &previous, None)?;
@@ -452,11 +485,11 @@ pub fn write_atomic(path: &Path, bytes: &[u8], budget: Option<usize>) -> Result<
     Ok(())
 }
 
-fn password_opens(bytes: &[u8], password: &[u8]) -> bool {
-    let Ok((salt, _, _)) = split(bytes) else {
+fn password_opens(bytes: &[u8], password: &[u8], policy: seal::OpenPolicy) -> bool {
+    let Ok((kdf_id, salt, _, _)) = split(bytes) else {
         return false;
     };
-    let Ok(master) = seal::derive_master(password, &salt) else {
+    let Ok(master) = seal::derive_master(password, &salt, kdf_id, policy) else {
         return false;
     };
     check_mac_bytes(bytes, &master).is_ok()
@@ -467,50 +500,53 @@ fn check_file(bytes: &[u8], master: &[u8; 32]) -> Result<()> {
 }
 
 fn check_mac_bytes(bytes: &[u8], master: &[u8; 32]) -> Result<()> {
-    if bytes.len() < 4 + 2 + 16 + 4 + 64 + 32 {
+    if bytes.len() < 4 + 2 + 2 + 16 + 4 + 64 + 32 {
         return Err(Error::Truncated);
     }
     let (body, tag) = bytes.split_at(bytes.len() - 32);
     seal::check_mac(master, body, tag)
 }
 
-fn split(bytes: &[u8]) -> Result<([u8; 16], &[u8], &[u8])> {
-    if bytes.len() < 4 + 2 + 16 + 4 + 64 + 32 || &bytes[0..4] != MAGIC {
+fn split(bytes: &[u8]) -> Result<(u16, [u8; 16], &[u8], &[u8])> {
+    if bytes.len() < 4 + 2 + 2 + 16 + 4 + 64 + 32 || &bytes[0..4] != MAGIC {
         return Err(Error::BadLength);
     }
     let version = u16::from_le_bytes([bytes[4], bytes[5]]);
     if version != VERSION {
         return Err(Error::Unsupported("container version"));
     }
+    let kdf_id = u16::from_le_bytes([bytes[6], bytes[7]]);
     let mut salt = [0u8; 16];
-    salt.copy_from_slice(&bytes[6..22]);
-    let body_len = u32::from_le_bytes(bytes[22..26].try_into().unwrap()) as usize;
-    let body_end = 26 + body_len;
+    salt.copy_from_slice(&bytes[8..24]);
+    let body_len = u32::from_le_bytes(bytes[24..28].try_into().unwrap()) as usize;
+    let body_end = 28 + body_len;
     let sig_end = body_end + 64;
     if sig_end + 32 != bytes.len() {
         return Err(Error::BadLength);
     }
-    Ok((salt, &bytes[26..body_end], &bytes[..sig_end]))
+    Ok((kdf_id, salt, &bytes[28..body_end], &bytes[..sig_end]))
 }
 
 fn file_generation(bytes: &[u8]) -> Result<u64> {
-    let body = split(bytes)?.1;
+    let body = split(bytes)?.2;
     uint_field(&pbe::decode_exact(body)?, "generation")
 }
 
-fn push_frame(out: &mut Vec<u8>, salt: &[u8; 16], body: &[u8], sig: &[u8; 64]) {
+fn push_frame(out: &mut Vec<u8>, kdf_id: u16, salt: &[u8; 16], body: &[u8], sig: &[u8; 64]) {
     out.extend_from_slice(MAGIC);
     out.extend_from_slice(&VERSION.to_le_bytes());
+    out.extend_from_slice(&kdf_id.to_le_bytes());
     out.extend_from_slice(salt);
     out.extend_from_slice(&(body.len() as u32).to_le_bytes());
     out.extend_from_slice(body);
     out.extend_from_slice(sig);
 }
 
-fn signed_message(salt: &[u8; 16], body: &[u8]) -> [u8; 32] {
+fn signed_message(kdf_id: u16, salt: &[u8; 16], body: &[u8]) -> [u8; 32] {
     let mut hasher = Sha256::new();
     hasher.update(MAGIC);
     hasher.update(VERSION.to_le_bytes());
+    hasher.update(kdf_id.to_le_bytes());
     hasher.update(salt);
     hasher.update(body);
     let dig = hasher.finalize();
@@ -519,13 +555,13 @@ fn signed_message(salt: &[u8; 16], body: &[u8]) -> [u8; 32] {
     out
 }
 
-fn verify_signature(salt: &[u8; 16], body: &[u8], file: &[u8], key: &VerifyingKey) -> Result<()> {
-    let (_, _, signed_prefix) = split(file)?;
+fn verify_signature(kdf_id: u16, salt: &[u8; 16], body: &[u8], file: &[u8], key: &VerifyingKey) -> Result<()> {
+    let (_, _, _, signed_prefix) = split(file)?;
     let sig_bytes = &signed_prefix[signed_prefix.len() - 64..];
     let mut sig = [0u8; 64];
     sig.copy_from_slice(sig_bytes);
     let signature = Signature::from_bytes(&sig);
-    key.verify(&signed_message(salt, body), &signature)
+    key.verify(&signed_message(kdf_id, salt, body), &signature)
         .map_err(|_| Error::Integrity)
 }
 

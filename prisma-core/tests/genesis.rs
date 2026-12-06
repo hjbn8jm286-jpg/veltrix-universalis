@@ -2,9 +2,7 @@ use std::fs;
 use std::time::Instant;
 
 use prisma_core::seal::Class;
-use prisma_core::{
-    recover, write_atomic, Container, Error, TestSubject, APPEND, READ,
-};
+use prisma_core::{write_atomic, Container, Error, TestSubject, APPEND, READ};
 use serde::Serialize;
 
 fn password() -> &'static [u8] {
@@ -21,7 +19,7 @@ fn partitions_rights_recovery_and_raw_bytes() {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     let path = dir.join("sample.prsm");
-    let mut container = Container::create(&path, password()).unwrap();
+    let mut container = Container::create_kdf(&path, password(), prisma_core::seal::KDF_TEST_ONLY).unwrap();
 
     let samples: [(&str, &[u8]); 6] = [
         ("note.txt", b"fact\n"),
@@ -98,21 +96,25 @@ fn partitions_rights_recovery_and_raw_bytes() {
         Err(Error::Denied)
     );
     assert_eq!(
-        Container::open(&path, b"wrong-password").err(),
+        Container::open_policy(&path, b"wrong-password", prisma_core::seal::OpenPolicy::TEST).err(),
         Some(Error::Integrity)
     );
+    assert!(matches!(
+        Container::open(&path, password()).err(),
+        Some(Error::Unsupported(_))
+    ));
 
     let mut forged = fs::read(&path).unwrap();
     let last = forged.len() - 40;
     forged[last] ^= 0x5a;
     fs::write(&path, &forged).unwrap();
     assert!(Container::open(&path, password()).is_err());
-    recover(&path, password()).unwrap();
-    let restored = Container::open(&path, password()).unwrap();
+    prisma_core::container::recover_policy(&path, password(), prisma_core::seal::OpenPolicy::TEST).unwrap();
+    let restored = Container::open_policy(&path, password(), prisma_core::seal::OpenPolicy::TEST).unwrap();
     assert_eq!(restored.read(&owner(), "private", private_id).unwrap(), secret);
 
-    let mut first = Container::open(&path, password()).unwrap();
-    let mut second = Container::open(&path, password()).unwrap();
+    let mut first = Container::open_policy(&path, password(), prisma_core::seal::OpenPolicy::TEST).unwrap();
+    let mut second = Container::open_policy(&path, password(), prisma_core::seal::OpenPolicy::TEST).unwrap();
     first
         .import_raw(&owner(), "public", "one.txt", b"one")
         .unwrap();
@@ -217,7 +219,12 @@ fn portable_container_opens_on_the_host() {
         },
     ];
     let mut counter = 1u8;
-    let bytes = prisma_core::portable::create(b"guest-prisma-pw", &files, &mut |buf| {
+    let bytes = prisma_core::portable::create(
+        b"guest-prisma-pw",
+        &files,
+        prisma_core::seal::KDF_TEST_ONLY,
+        prisma_core::seal::OpenPolicy::TEST,
+        &mut |buf| {
         for byte in buf {
             *byte = counter;
             counter = counter.wrapping_add(17);
@@ -227,14 +234,30 @@ fn portable_container_opens_on_the_host() {
     .unwrap();
     let path = std::env::temp_dir().join(format!("prisma-portable-{}.prsm", std::process::id()));
     std::fs::write(&path, &bytes).unwrap();
-    let container = Container::open(&path, b"guest-prisma-pw").unwrap();
+    let container = Container::open_policy(&path, b"guest-prisma-pw", prisma_core::seal::OpenPolicy::TEST).unwrap();
     container.verify().unwrap();
+    assert!(Container::open(&path, b"guest-prisma-pw").is_err());
     assert_eq!(
-        prisma_core::portable::read_named(&bytes, b"guest-prisma-pw", "owner", "private", "private.txt").unwrap(),
+        prisma_core::portable::read_named(
+            &bytes,
+            b"guest-prisma-pw",
+            "owner",
+            "private",
+            "private.txt",
+            prisma_core::seal::OpenPolicy::TEST,
+        )
+        .unwrap(),
         b"private-fact"
     );
     assert_eq!(
-        prisma_core::portable::read_named(&bytes, b"guest-prisma-pw", "outsider", "private", "private.txt"),
+        prisma_core::portable::read_named(
+            &bytes,
+            b"guest-prisma-pw",
+            "outsider",
+            "private",
+            "private.txt",
+            prisma_core::seal::OpenPolicy::TEST,
+        ),
         Err(Error::Denied)
     );
     let _ = std::fs::remove_file(&path);

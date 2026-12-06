@@ -20,7 +20,7 @@ pub mod seal;
 
 pub use access::{Grant, ADMIN, APPEND, GRANT, READ, WRITE};
 #[cfg(feature = "std")]
-pub use container::{recover, write_atomic, Container, Inspection};
+pub use container::{recover, recover_policy, write_atomic, Container, Inspection};
 pub use error::{Error, Result};
 pub use identity::{TestSubject, ADAPTER};
 pub use pbe::Value;

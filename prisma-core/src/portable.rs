@@ -28,10 +28,12 @@ pub struct Input<'a> {
 pub fn create<'a>(
     password: &[u8],
     files: &[Input<'a>],
+    kdf_id: u16,
+    policy: seal::OpenPolicy,
     fill: &mut dyn FnMut(&mut [u8]) -> Result<()>,
 ) -> Result<Vec<u8>> {
     let salt = seal::random_from::<16>(fill)?;
-    let master = seal::derive_master(password, &salt)?;
+    let mut master = seal::derive_master(password, &salt, kdf_id, policy)?;
     let mut seed = [0u8; 32];
     fill(&mut seed)?;
     let signing = SigningKey::from_bytes(&seed);
@@ -80,18 +82,32 @@ pub fn create<'a>(
         &signing,
         fill,
     )?;
-    let digest = signed_message(&salt, &body);
+    let digest = signed_message(kdf_id, &salt, &body);
     let sig = signing.sign(&digest).to_bytes();
     let mut frame = Vec::new();
     frame.extend_from_slice(MAGIC);
     frame.extend_from_slice(&VERSION.to_le_bytes());
+    frame.extend_from_slice(&kdf_id.to_le_bytes());
     frame.extend_from_slice(&salt);
     frame.extend_from_slice(&(body.len() as u32).to_le_bytes());
     frame.extend_from_slice(&body);
     frame.extend_from_slice(&sig);
     let tag = seal::mac(&master, &frame)?;
     frame.extend_from_slice(&tag);
+    seal::wipe(&mut master);
+    seal::wipe(&mut seed);
     Ok(frame)
+}
+
+pub fn header_kdf(bytes: &[u8]) -> Result<u16> {
+    if bytes.len() < 8 || &bytes[0..4] != MAGIC {
+        return Err(Error::BadLength);
+    }
+    let version = u16::from_le_bytes([bytes[4], bytes[5]]);
+    if version != VERSION {
+        return Err(Error::Unsupported("container version"));
+    }
+    Ok(u16::from_le_bytes([bytes[6], bytes[7]]))
 }
 
 pub fn read_named(
@@ -100,8 +116,9 @@ pub fn read_named(
     subject: &str,
     partition: &str,
     name: &str,
+    policy: seal::OpenPolicy,
 ) -> Result<Vec<u8>> {
-    let (master, body) = authenticate(bytes, password)?;
+    let (mut master, body) = authenticate(bytes, password, policy)?;
     let value = pbe::decode_exact(body)?;
     let generation = uint_field(&value, "generation")?;
     let grants = grants_of(&value)?;
@@ -128,8 +145,10 @@ pub fn read_named(
         if object::content_hash(&found.body) != found.content_hash {
             return Err(Error::Integrity);
         }
+        seal::wipe(&mut master);
         return Ok(found.body);
     }
+    seal::wipe(&mut master);
     Err(Error::NotFound)
 }
 
@@ -187,25 +206,30 @@ fn encode_body(
     pbe::encode(&value)
 }
 
-fn authenticate<'a>(bytes: &'a [u8], password: &[u8]) -> Result<([u8; 32], &'a [u8])> {
-    if bytes.len() < 4 + 2 + 16 + 4 + 64 + 32 || &bytes[0..4] != MAGIC {
+fn authenticate<'a>(
+    bytes: &'a [u8],
+    password: &[u8],
+    policy: seal::OpenPolicy,
+) -> Result<([u8; 32], &'a [u8])> {
+    if bytes.len() < 4 + 2 + 2 + 16 + 4 + 64 + 32 || &bytes[0..4] != MAGIC {
         return Err(Error::BadLength);
     }
     let version = u16::from_le_bytes([bytes[4], bytes[5]]);
     if version != VERSION {
         return Err(Error::Unsupported("container version"));
     }
+    let kdf_id = u16::from_le_bytes([bytes[6], bytes[7]]);
     let mut salt = [0u8; 16];
-    salt.copy_from_slice(&bytes[6..22]);
-    let body_len = u32::from_le_bytes(bytes[22..26].try_into().unwrap()) as usize;
-    let body_end = 26 + body_len;
+    salt.copy_from_slice(&bytes[8..24]);
+    let body_len = u32::from_le_bytes(bytes[24..28].try_into().unwrap()) as usize;
+    let body_end = 28 + body_len;
     let sig_end = body_end + 64;
     if sig_end + 32 != bytes.len() {
         return Err(Error::BadLength);
     }
-    let master = seal::derive_master(password, &salt)?;
+    let master = seal::derive_master(password, &salt, kdf_id, policy)?;
     seal::check_mac(&master, &bytes[..sig_end], &bytes[sig_end..])?;
-    let body = &bytes[26..body_end];
+    let body = &bytes[28..body_end];
     let value = pbe::decode_exact(body)?;
     let mut pub_bytes = [0u8; 32];
     let raw = bytes_field(&value, "sign_pub")?;
@@ -216,15 +240,16 @@ fn authenticate<'a>(bytes: &'a [u8], password: &[u8]) -> Result<([u8; 32], &'a [
     let key = VerifyingKey::from_bytes(&pub_bytes).map_err(|_| Error::Integrity)?;
     let mut sig = [0u8; 64];
     sig.copy_from_slice(&bytes[body_end..sig_end]);
-    let digest = signed_message(&salt, body);
+    let digest = signed_message(kdf_id, &salt, body);
     key.verify(&digest, &Signature::from_bytes(&sig)).map_err(|_| Error::Integrity)?;
     Ok((master, body))
 }
 
-fn signed_message(salt: &[u8; 16], body: &[u8]) -> [u8; 32] {
+fn signed_message(kdf_id: u16, salt: &[u8; 16], body: &[u8]) -> [u8; 32] {
     let mut hasher = Sha256::new();
     hasher.update(MAGIC);
     hasher.update(VERSION.to_le_bytes());
+    hasher.update(kdf_id.to_le_bytes());
     hasher.update(salt);
     hasher.update(body);
     let dig = hasher.finalize();

@@ -17,12 +17,37 @@ use crate::error::{Error, Result};
 
 pub const SALT_LEN: usize = 16;
 pub const NONCE_LEN: usize = 24;
-/// Prototype KDF: Argon2id, 64 KiB, 2 iterations, parallelism 1.
-/// A multi-megabyte guest arena makes the kernel's contiguous stack allocation fail,
-/// so host and guest share this smaller cost. It is not an audited deployment parameter.
-pub const ARGON_M_KIB: u32 = 64;
-pub const ARGON_T: u32 = 2;
-pub const ARGON_P: u32 = 1;
+
+/// Explicit test parameter. Unlocking it requires `OpenPolicy::allow_test_kdf`.
+pub const KDF_TEST_ONLY: u16 = 1;
+/// Argon2id 19 MiB, 2 iterations, parallelism 1. Host deployment candidate.
+pub const KDF_DEPLOY_CANDIDATE: u16 = 2;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OpenPolicy {
+    pub allow_test_kdf: bool,
+}
+
+impl OpenPolicy {
+    pub const DEPLOY: Self = Self { allow_test_kdf: false };
+    pub const TEST: Self = Self { allow_test_kdf: true };
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KdfParams {
+    pub id: u16,
+    pub m_kib: u32,
+    pub t: u32,
+    pub p: u32,
+}
+
+pub fn kdf_params(id: u16) -> Result<KdfParams> {
+    match id {
+        KDF_TEST_ONLY => Ok(KdfParams { id, m_kib: 64, t: 2, p: 1 }),
+        KDF_DEPLOY_CANDIDATE => Ok(KdfParams { id, m_kib: 19 * 1024, t: 2, p: 1 }),
+        _ => Err(Error::Unsupported("kdf id")),
+    }
+}
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -58,14 +83,27 @@ impl Class {
     }
 }
 
-pub fn derive_master(password: &[u8], salt: &[u8]) -> Result<[u8; 32]> {
-    let params = Params::new(ARGON_M_KIB, ARGON_T, ARGON_P, Some(32)).map_err(|_| Error::Crypto)?;
+pub fn derive_master(password: &[u8], salt: &[u8], kdf_id: u16, policy: OpenPolicy) -> Result<[u8; 32]> {
+    let spec = kdf_params(kdf_id)?;
+    if spec.id == KDF_TEST_ONLY && !policy.allow_test_kdf {
+        return Err(Error::Unsupported("TEST_ONLY kdf refused"));
+    }
+    if spec.m_kib > 64 * 1024 || spec.t > 8 || spec.p != 1 {
+        return Err(Error::Unsupported("kdf resource limit"));
+    }
+    let params = Params::new(spec.m_kib, spec.t, spec.p, Some(32)).map_err(|_| Error::Crypto)?;
     let argon = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);
     let mut out = [0u8; 32];
     argon
         .hash_password_into(password, salt, &mut out)
         .map_err(|_| Error::Crypto)?;
     Ok(out)
+}
+
+pub fn wipe(buf: &mut [u8]) {
+    for byte in buf {
+        unsafe { core::ptr::write_volatile(byte, 0) };
+    }
 }
 
 fn expand(master: &[u8; 32], info: &[u8]) -> Result<[u8; 32]> {

@@ -74,3 +74,15 @@ pub fn grant_to(
     }
     Ok(())
 }
+
+pub fn revoke_from(grants: &mut [Grant], grantor: &str, subject: &str, partition: &str, remove: u32) -> Result<()> {
+    require(grants, grantor, partition, GRANT)?;
+    let Some(existing) = grants.iter_mut().find(|g| g.subject == subject && g.partition == partition) else {
+        return Err(Error::NotFound);
+    };
+    if existing.rights & ADMIN != 0 {
+        return Err(Error::Denied);
+    }
+    existing.rights &= !remove;
+    Ok(())
+}
