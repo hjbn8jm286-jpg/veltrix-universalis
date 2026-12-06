@@ -3,3 +3,5 @@
 *.prsm
 *.prsm.tmp
 *.prsm.bak
+
+/vos-guest/
