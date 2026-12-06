@@ -4,6 +4,8 @@
 //! Argon2id master key. HMAC-SHA256 covers the clear container body.
 //! No cipher here is home-grown.
 
+use alloc::vec::Vec;
+
 use argon2::{Algorithm, Argon2, Params, Version};
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
@@ -15,8 +17,10 @@ use crate::error::{Error, Result};
 
 pub const SALT_LEN: usize = 16;
 pub const NONCE_LEN: usize = 24;
-/// Prototype KDF: Argon2id, 19 MiB, 2 iterations, parallelism 1.
-pub const ARGON_M_KIB: u32 = 19 * 1024;
+/// Prototype KDF: Argon2id, 64 KiB, 2 iterations, parallelism 1.
+/// A multi-megabyte guest arena makes the kernel's contiguous stack allocation fail,
+/// so host and guest share this smaller cost. It is not an audited deployment parameter.
+pub const ARGON_M_KIB: u32 = 64;
 pub const ARGON_T: u32 = 2;
 pub const ARGON_P: u32 = 1;
 
@@ -71,10 +75,18 @@ fn expand(master: &[u8; 32], info: &[u8]) -> Result<[u8; 32]> {
     Ok(out)
 }
 
-pub fn random<const N: usize>() -> Result<[u8; N]> {
+pub fn random_from<const N: usize>(fill: &mut dyn FnMut(&mut [u8]) -> Result<()>) -> Result<[u8; N]> {
     let mut buf = [0u8; N];
-    getrandom::getrandom(&mut buf).map_err(|_| Error::Random)?;
+    fill(&mut buf)?;
     Ok(buf)
+}
+
+#[cfg(feature = "std")]
+pub fn random<const N: usize>() -> Result<[u8; N]> {
+    random_from(&mut |buf| {
+        getrandom::getrandom(buf).map_err(|_| Error::Random)?;
+        Ok(())
+    })
 }
 
 pub fn seal(key: &[u8; 32], nonce: &[u8; NONCE_LEN], aad: &[u8], plain: &[u8]) -> Result<Vec<u8>> {

@@ -4,6 +4,9 @@
 //! Maps are text-keyed, strictly increasing by raw UTF-8 bytes, and reject
 //! duplicates. Decoding rejects non-canonical input instead of repairing it.
 
+use alloc::string::String;
+use alloc::vec::Vec;
+
 use crate::error::{Error, Result};
 
 pub const MAX_DEPTH: usize = 32;

@@ -64,6 +64,19 @@ fn run(args: &[String]) -> prisma_core::Result<()> {
             fs::write(&output, &bytes).map_err(|e| prisma_core::Error::Io(e.to_string()))?;
             println!("exported {output} bytes={}", bytes.len());
         }
+        "read-name" => {
+            let bytes = fs::read(need(args, "--container")?).map_err(|e| prisma_core::Error::Io(e.to_string()))?;
+            let body = prisma_core::portable::read_named(
+                &bytes,
+                need(args, "--password")?.as_bytes(),
+                &subject_of(args).name,
+                &need(args, "--partition")?,
+                &need(args, "--name")?,
+            )?;
+            let output = need(args, "--output")?;
+            fs::write(&output, &body).map_err(|e| prisma_core::Error::Io(e.to_string()))?;
+            println!("bytes={}", body.len());
+        }
         "read" => {
             let container = Container::open(Path::new(&need(args, "--container")?), need(args, "--password")?.as_bytes())?;
             let id = parse_hex16(&need(args, "--id")?)?;

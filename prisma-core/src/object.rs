@@ -1,3 +1,6 @@
+use alloc::string::String;
+use alloc::vec;
+use alloc::vec::Vec;
 use sha2::{Digest, Sha256};
 
 use crate::error::Result;
@@ -40,6 +43,7 @@ pub fn revision_id(id: &[u8; 16], parent: Option<&[u8; 32]>, hash: &[u8; 32], n:
     out
 }
 
+#[cfg(feature = "std")]
 pub fn random_id() -> Result<[u8; 16]> {
     let mut id = [0u8; 16];
     getrandom::getrandom(&mut id).map_err(|_| crate::error::Error::Random)?;

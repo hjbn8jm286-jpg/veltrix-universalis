@@ -1,17 +1,25 @@
-//! Prisma Genesis 0.0.1, host core.
+//! Prisma Genesis 0.0.1.
 //!
-//! This crate is an independent prototype. It is not linked into the VOS
-//! kernel or the Puritas image. The identity adapter is `test-not-vid`.
+//! The byte format is available without std so a VOS EL0 program can use it.
+//! File helpers stay behind the `std` feature. The identity adapter is
+//! `test-not-vid`.
+
+#![cfg_attr(not(feature = "std"), no_std)]
+
+extern crate alloc;
 
 pub mod access;
+#[cfg(feature = "std")]
 pub mod container;
 pub mod error;
 pub mod identity;
 pub mod object;
 pub mod pbe;
+pub mod portable;
 pub mod seal;
 
 pub use access::{Grant, ADMIN, APPEND, GRANT, READ, WRITE};
+#[cfg(feature = "std")]
 pub use container::{recover, write_atomic, Container, Inspection};
 pub use error::{Error, Result};
 pub use identity::{TestSubject, ADAPTER};

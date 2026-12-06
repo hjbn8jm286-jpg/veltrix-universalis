@@ -201,3 +201,41 @@ fn encoding_size_against_common_containers() {
     );
     assert!(pbe.len() < json.len());
 }
+
+#[test]
+fn portable_container_opens_on_the_host() {
+    let files = [
+        prisma_core::portable::Input {
+            partition: "public",
+            name: "public.txt",
+            bytes: b"public-fact",
+        },
+        prisma_core::portable::Input {
+            partition: "private",
+            name: "private.txt",
+            bytes: b"private-fact",
+        },
+    ];
+    let mut counter = 1u8;
+    let bytes = prisma_core::portable::create(b"guest-prisma-pw", &files, &mut |buf| {
+        for byte in buf {
+            *byte = counter;
+            counter = counter.wrapping_add(17);
+        }
+        Ok(())
+    })
+    .unwrap();
+    let path = std::env::temp_dir().join(format!("prisma-portable-{}.prsm", std::process::id()));
+    std::fs::write(&path, &bytes).unwrap();
+    let container = Container::open(&path, b"guest-prisma-pw").unwrap();
+    container.verify().unwrap();
+    assert_eq!(
+        prisma_core::portable::read_named(&bytes, b"guest-prisma-pw", "owner", "private", "private.txt").unwrap(),
+        b"private-fact"
+    );
+    assert_eq!(
+        prisma_core::portable::read_named(&bytes, b"guest-prisma-pw", "outsider", "private", "private.txt"),
+        Err(Error::Denied)
+    );
+    let _ = std::fs::remove_file(&path);
+}

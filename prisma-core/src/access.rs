@@ -1,3 +1,6 @@
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
+
 use crate::error::{Error, Result};
 
 pub const READ: u32 = 1;

@@ -1,5 +1,7 @@
 //! Isolated test identity. This is not Native V-ID.
 
+use alloc::string::String;
+
 pub const ADAPTER: &str = "test-not-vid";
 
 #[derive(Clone, Debug, PartialEq, Eq)]

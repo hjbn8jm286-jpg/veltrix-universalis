@@ -1,3 +1,4 @@
+use alloc::string::String;
 use core::fmt;
 
 /// Recoverable Prisma failure. Library paths do not panic on hostile input.
