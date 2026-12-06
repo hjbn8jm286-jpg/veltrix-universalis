@@ -1,0 +1,3 @@
+[workspace]
+members = ["prisma-core", "prisma-cli"]
+resolver = "2"

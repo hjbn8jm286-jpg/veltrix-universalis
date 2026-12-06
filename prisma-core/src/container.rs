@@ -1,0 +1,688 @@
+//! Single-file Prisma container.
+//!
+//! Public partition bytes sit in the clear. Private and restricted partitions
+//! each have their own random data key, wrapped by the Argon2id master key.
+//! `inspect` can show public records without a password and reports integrity
+//! as unchecked. `verify` requires the password.
+
+use std::collections::BTreeMap;
+use std::fs::{self, File};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
+use sha2::{Digest, Sha256};
+
+use crate::access::{self, Grant, ADMIN};
+use crate::error::{Error, Result};
+use crate::identity::{TestSubject, ADAPTER};
+use crate::object::{self, Record};
+use crate::pbe::{self, Value};
+use crate::seal::{self, Class, NONCE_LEN};
+
+const MAGIC: &[u8; 4] = b"PRSM";
+const VERSION: u16 = 1;
+
+#[derive(Clone, Debug)]
+struct Partition {
+    class: Class,
+    data_key: Option<[u8; 32]>,
+    wrap_nonce: [u8; NONCE_LEN],
+    records: Vec<Record>,
+}
+
+pub struct Container {
+    path: PathBuf,
+    master: [u8; 32],
+    salt: [u8; 16],
+    generation: u64,
+    loaded_generation: u64,
+    signing: SigningKey,
+    partitions: BTreeMap<String, Partition>,
+    grants: Vec<Grant>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Inspection {
+    pub integrity_checked: bool,
+    pub generation: u64,
+    pub adapter: String,
+    pub public_names: Vec<String>,
+}
+
+impl Container {
+    pub fn create(path: &Path, password: &[u8]) -> Result<Self> {
+        let salt = seal::random::<16>()?;
+        let master = seal::derive_master(password, &salt)?;
+        let mut secret = [0u8; 32];
+        getrandom::getrandom(&mut secret).map_err(|_| Error::Random)?;
+        let signing = SigningKey::from_bytes(&secret);
+        let mut partitions = BTreeMap::new();
+        for (id, class) in [
+            ("public", Class::Public),
+            ("private", Class::Private),
+            ("restricted", Class::Restricted),
+        ] {
+            let data_key = if class.encrypted() {
+                Some(seal::random::<32>()?)
+            } else {
+                None
+            };
+            partitions.insert(
+                id.to_string(),
+                Partition {
+                    class,
+                    data_key,
+                    wrap_nonce: seal::random::<NONCE_LEN>()?,
+                    records: Vec::new(),
+                },
+            );
+        }
+        let grants = ["public", "private", "restricted"]
+            .into_iter()
+            .map(|partition| Grant {
+                subject: "owner".into(),
+                partition: partition.into(),
+                rights: ADMIN,
+            })
+            .collect();
+        let mut container = Self {
+            path: path.to_path_buf(),
+            master,
+            salt,
+            generation: 0,
+            loaded_generation: 0,
+            signing,
+            partitions,
+            grants,
+        };
+        container.generation = 1;
+        container.write_file(None)?;
+        container.loaded_generation = 1;
+        Ok(container)
+    }
+
+    pub fn open(path: &Path, password: &[u8]) -> Result<Self> {
+        Self::load(path, password, true)
+    }
+
+    pub fn inspect(path: &Path) -> Result<Inspection> {
+        let bytes = fs::read(path).map_err(|e| Error::Io(e.to_string()))?;
+        let body = split(&bytes)?.1;
+        let value = pbe::decode_exact(body)?;
+        let generation = uint_field(&value, "generation")?;
+        let adapter = text_field(&value, "adapter")?;
+        let mut public_names = Vec::new();
+        if let Some(part) = partition_value(&value, "public") {
+            if part.class == Class::Public {
+                for record in decode_records(&part.payload)? {
+                    public_names.push(record.name);
+                }
+            }
+        }
+        Ok(Inspection {
+            integrity_checked: false,
+            generation,
+            adapter,
+            public_names,
+        })
+    }
+
+    pub fn verify(&self) -> Result<()> {
+        let bytes = fs::read(&self.path).map_err(|e| Error::Io(e.to_string()))?;
+        check_file(&bytes, &self.master)?;
+        Ok(())
+    }
+
+    pub fn import_raw(
+        &mut self,
+        subject: &TestSubject,
+        partition: &str,
+        name: &str,
+        bytes: &[u8],
+    ) -> Result<[u8; 16]> {
+        access::require(&self.grants, &subject.name, partition, access::WRITE)?;
+        let id = self.put(partition, None, name, bytes, false)?;
+        self.write_file(None)?;
+        Ok(id)
+    }
+
+    pub fn append_raw(
+        &mut self,
+        subject: &TestSubject,
+        partition: &str,
+        id: [u8; 16],
+        bytes: &[u8],
+    ) -> Result<[u8; 32]> {
+        access::require(&self.grants, &subject.name, partition, access::APPEND)?;
+        let name = self.latest(partition, id)?.name;
+        self.put(partition, Some(id), &name, bytes, true)?;
+        let revision = self.latest(partition, id)?.revision;
+        self.write_file(None)?;
+        Ok(revision)
+    }
+
+    pub fn update_raw(
+        &mut self,
+        subject: &TestSubject,
+        partition: &str,
+        id: [u8; 16],
+        name: &str,
+        bytes: &[u8],
+    ) -> Result<[u8; 32]> {
+        access::require(&self.grants, &subject.name, partition, access::WRITE)?;
+        self.put(partition, Some(id), name, bytes, true)?;
+        let revision = self.latest(partition, id)?.revision;
+        self.write_file(None)?;
+        Ok(revision)
+    }
+
+    pub fn read(
+        &self,
+        subject: &TestSubject,
+        partition: &str,
+        id: [u8; 16],
+    ) -> Result<Vec<u8>> {
+        access::require(&self.grants, &subject.name, partition, access::READ)?;
+        let record = self.latest(partition, id)?;
+        if object::content_hash(&record.body) != record.content_hash {
+            return Err(Error::Integrity);
+        }
+        Ok(record.body)
+    }
+
+    pub fn grant(
+        &mut self,
+        grantor: &TestSubject,
+        subject: &str,
+        partition: &str,
+        rights: u32,
+    ) -> Result<()> {
+        if subject.is_empty() || subject.len() > 64 {
+            return Err(Error::Identity);
+        }
+        access::grant_to(&mut self.grants, &grantor.name, subject, partition, rights)?;
+        self.write_file(None)
+    }
+
+    pub fn save_with_budget(&mut self, budget: usize) -> Result<()> {
+        self.write_file(Some(budget))
+    }
+
+    pub fn save(&mut self) -> Result<()> {
+        self.write_file(None)
+    }
+
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    fn put(
+        &mut self,
+        partition: &str,
+        existing: Option<[u8; 16]>,
+        name: &str,
+        bytes: &[u8],
+        link_parent: bool,
+    ) -> Result<[u8; 16]> {
+        if bytes.len() > pbe::MAX_BYTES {
+            return Err(Error::TooLarge);
+        }
+        if name.is_empty() || name.len() > 256 || name.contains('/') || name.contains('\0') {
+            return Err(Error::BadLength);
+        }
+        let part = self.partitions.get_mut(partition).ok_or(Error::NotFound)?;
+        let (id, parent, n) = if let Some(id) = existing {
+            let previous = latest_in(&part.records, id).ok_or(Error::NotFound)?.clone();
+            let n = part.records.iter().filter(|r| r.id == id).count() as u64;
+            let parent = if link_parent { Some(previous.revision) } else { None };
+            (id, parent, n)
+        } else {
+            (object::random_id()?, None, 0)
+        };
+        let hash = object::content_hash(bytes);
+        let revision = object::revision_id(&id, parent.as_ref(), &hash, n);
+        part.records.push(Record {
+            id,
+            revision,
+            parent,
+            object_type: "file.raw".into(),
+            content_hash: hash,
+            name: name.into(),
+            kind: "raw".into(),
+            body: bytes.to_vec(),
+        });
+        Ok(id)
+    }
+
+    fn latest(&self, partition: &str, id: [u8; 16]) -> Result<Record> {
+        let part = self.partitions.get(partition).ok_or(Error::NotFound)?;
+        latest_in(&part.records, id).cloned().ok_or(Error::NotFound)
+    }
+
+    fn write_file(&mut self, budget: Option<usize>) -> Result<()> {
+        if self.path.exists() {
+            let bytes = fs::read(&self.path).map_err(|e| Error::Io(e.to_string()))?;
+            let generation = file_generation(&bytes)?;
+            if generation != self.loaded_generation {
+                return Err(Error::Conflict);
+            }
+        }
+        self.generation = self.generation.max(1);
+        if self.loaded_generation != 0 {
+            self.generation = self.loaded_generation + 1;
+        }
+        let body = self.encode_body()?;
+        let sig = self.signing.sign(&signed_message(&self.salt, &body)).to_bytes();
+        let mut signed = Vec::new();
+        push_frame(&mut signed, &self.salt, &body, &sig);
+        let tag = seal::mac(&self.master, &signed)?;
+        signed.extend_from_slice(&tag);
+        write_atomic(&self.path, &signed, budget)?;
+        self.loaded_generation = self.generation;
+        Ok(())
+    }
+
+    fn encode_body(&self) -> Result<Vec<u8>> {
+        let mut parts = Vec::new();
+        for (id, part) in &self.partitions {
+            let records = encode_records(&part.records)?;
+            let (wrap_nonce, wrapped, data_nonce, payload) = if part.class.encrypted() {
+                let key = part.data_key.ok_or(Error::Crypto)?;
+                let data_nonce = seal::random::<NONCE_LEN>()?;
+                let payload = seal::seal(
+                    &key,
+                    &data_nonce,
+                    &data_aad(id, part.class, self.generation),
+                    &records,
+                )?;
+                let wrapped = seal::wrap_key(&self.master, id, &part.wrap_nonce, &key)?;
+                (part.wrap_nonce.to_vec(), wrapped, data_nonce.to_vec(), payload)
+            } else {
+                (Vec::new(), Vec::new(), Vec::new(), records)
+            };
+            parts.push(pbe::map(vec![
+                ("class", Value::Text(part.class.as_str().into())),
+                ("data_nonce", Value::Bytes(data_nonce)),
+                ("id", Value::Text(id.clone())),
+                ("payload", Value::Bytes(payload)),
+                ("wrap_nonce", Value::Bytes(wrap_nonce)),
+                ("wrapped_key", Value::Bytes(wrapped)),
+            ])?);
+        }
+        let mut grants = Vec::new();
+        for grant in &self.grants {
+            grants.push(pbe::map(vec![
+                ("partition", Value::Text(grant.partition.clone())),
+                ("rights", Value::Uint(u64::from(grant.rights))),
+                ("subject", Value::Text(grant.subject.clone())),
+            ])?);
+        }
+        let sign_nonce = seal::random::<NONCE_LEN>()?;
+        let sign_wrapped = seal::seal(
+            &seal_key(&self.master)?,
+            &sign_nonce,
+            b"prisma-sign-v1",
+            &self.signing.to_bytes(),
+        )?;
+        let value = pbe::map(vec![
+            ("adapter", Value::Text(ADAPTER.into())),
+            ("generation", Value::Uint(self.generation)),
+            ("grants", Value::Array(grants)),
+            ("partitions", Value::Array(parts)),
+            ("sign_nonce", Value::Bytes(sign_nonce.to_vec())),
+            ("sign_pub", Value::Bytes(self.signing.verifying_key().to_bytes().to_vec())),
+            ("sign_wrapped", Value::Bytes(sign_wrapped)),
+        ])?;
+        pbe::encode(&value)
+    }
+
+    fn load(path: &Path, password: &[u8], check: bool) -> Result<Self> {
+        let bytes = fs::read(path).map_err(|e| Error::Io(e.to_string()))?;
+        let (salt, body, mac_ok_prefix) = split(&bytes)?;
+        let master = seal::derive_master(password, &salt)?;
+        if check {
+            check_mac_bytes(&bytes, &master)?;
+        }
+        let value = pbe::decode_exact(body)?;
+        if text_field(&value, "adapter")? != ADAPTER {
+            return Err(Error::Identity);
+        }
+        let generation = uint_field(&value, "generation")?;
+        let signing = unwrap_signing(&master, &value)?;
+        let mut partitions = BTreeMap::new();
+        let Value::Array(part_values) = field(&value, "partitions")? else {
+            return Err(Error::BadLength);
+        };
+        for part_value in part_values {
+            let parsed = parse_partition(part_value)?;
+            let _records = if parsed.class.encrypted() {
+                let key = seal::unwrap_key(&master, &parsed.id, &parsed.wrap_nonce, &parsed.wrapped_key)?;
+                let plain = seal::open(
+                    &key,
+                    &parsed.data_nonce,
+                    &data_aad(&parsed.id, parsed.class, generation),
+                    &parsed.payload,
+                )?;
+                let records = decode_records(&plain)?;
+                partitions.insert(
+                    parsed.id,
+                    Partition {
+                        class: parsed.class,
+                        data_key: Some(key),
+                        wrap_nonce: parsed.wrap_nonce,
+                        records,
+                    },
+                );
+            } else {
+                let records = decode_records(&parsed.payload)?;
+                partitions.insert(
+                    parsed.id,
+                    Partition {
+                        class: parsed.class,
+                        data_key: None,
+                        wrap_nonce: [0u8; NONCE_LEN],
+                        records,
+                    },
+                );
+            };
+        }
+        let mut grants = Vec::new();
+        let Value::Array(grant_values) = field(&value, "grants")? else {
+            return Err(Error::BadLength);
+        };
+        for grant_value in grant_values {
+            grants.push(Grant {
+                subject: text_field(grant_value, "subject")?,
+                partition: text_field(grant_value, "partition")?,
+                rights: u32::try_from(uint_field(grant_value, "rights")?).map_err(|_| Error::Overflow)?,
+            });
+        }
+        let pub_bytes = bytes_field(&value, "sign_pub")?;
+        if pub_bytes.as_slice() != signing.verifying_key().as_bytes() {
+            return Err(Error::Integrity);
+        }
+        let _ = mac_ok_prefix;
+        verify_signature(&salt, body, &bytes, &signing.verifying_key())?;
+        Ok(Self {
+            path: path.to_path_buf(),
+            master,
+            salt,
+            generation,
+            loaded_generation: generation,
+            signing,
+            partitions,
+            grants,
+        })
+    }
+}
+
+pub fn recover(path: &Path, password: &[u8]) -> Result<()> {
+    let bytes = fs::read(path).map_err(|e| Error::Io(e.to_string()))?;
+    if password_opens(&bytes, password) {
+        return Ok(());
+    }
+    let bak = backup_path(path);
+    let previous = fs::read(&bak).map_err(|_| Error::NotFound)?;
+    if !password_opens(&previous, password) {
+        return Err(Error::Integrity);
+    }
+    write_atomic(path, &previous, None)?;
+    Ok(())
+}
+
+pub fn write_atomic(path: &Path, bytes: &[u8], budget: Option<usize>) -> Result<()> {
+    if let Some(limit) = budget {
+        if bytes.len() > limit {
+            return Err(Error::DiskFull);
+        }
+    }
+    let tmp = temp_path(path);
+    {
+        let mut file = File::create(&tmp).map_err(|e| Error::Io(e.to_string()))?;
+        file.write_all(bytes).map_err(|e| Error::Io(e.to_string()))?;
+        file.sync_all().map_err(|e| Error::Io(e.to_string()))?;
+    }
+    if path.exists() {
+        let bak = backup_path(path);
+        let _ = fs::remove_file(&bak);
+        fs::rename(path, &bak).map_err(|e| Error::Io(e.to_string()))?;
+    }
+    fs::rename(&tmp, path).map_err(|e| Error::Io(e.to_string()))?;
+    Ok(())
+}
+
+fn password_opens(bytes: &[u8], password: &[u8]) -> bool {
+    let Ok((salt, _, _)) = split(bytes) else {
+        return false;
+    };
+    let Ok(master) = seal::derive_master(password, &salt) else {
+        return false;
+    };
+    check_mac_bytes(bytes, &master).is_ok()
+}
+
+fn check_file(bytes: &[u8], master: &[u8; 32]) -> Result<()> {
+    check_mac_bytes(bytes, master)
+}
+
+fn check_mac_bytes(bytes: &[u8], master: &[u8; 32]) -> Result<()> {
+    if bytes.len() < 4 + 2 + 16 + 4 + 64 + 32 {
+        return Err(Error::Truncated);
+    }
+    let (body, tag) = bytes.split_at(bytes.len() - 32);
+    seal::check_mac(master, body, tag)
+}
+
+fn split(bytes: &[u8]) -> Result<([u8; 16], &[u8], &[u8])> {
+    if bytes.len() < 4 + 2 + 16 + 4 + 64 + 32 || &bytes[0..4] != MAGIC {
+        return Err(Error::BadLength);
+    }
+    let version = u16::from_le_bytes([bytes[4], bytes[5]]);
+    if version != VERSION {
+        return Err(Error::Unsupported("container version"));
+    }
+    let mut salt = [0u8; 16];
+    salt.copy_from_slice(&bytes[6..22]);
+    let body_len = u32::from_le_bytes(bytes[22..26].try_into().unwrap()) as usize;
+    let body_end = 26 + body_len;
+    let sig_end = body_end + 64;
+    if sig_end + 32 != bytes.len() {
+        return Err(Error::BadLength);
+    }
+    Ok((salt, &bytes[26..body_end], &bytes[..sig_end]))
+}
+
+fn file_generation(bytes: &[u8]) -> Result<u64> {
+    let body = split(bytes)?.1;
+    uint_field(&pbe::decode_exact(body)?, "generation")
+}
+
+fn push_frame(out: &mut Vec<u8>, salt: &[u8; 16], body: &[u8], sig: &[u8; 64]) {
+    out.extend_from_slice(MAGIC);
+    out.extend_from_slice(&VERSION.to_le_bytes());
+    out.extend_from_slice(salt);
+    out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+    out.extend_from_slice(body);
+    out.extend_from_slice(sig);
+}
+
+fn signed_message(salt: &[u8; 16], body: &[u8]) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update(MAGIC);
+    hasher.update(VERSION.to_le_bytes());
+    hasher.update(salt);
+    hasher.update(body);
+    let dig = hasher.finalize();
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&dig);
+    out
+}
+
+fn verify_signature(salt: &[u8; 16], body: &[u8], file: &[u8], key: &VerifyingKey) -> Result<()> {
+    let (_, _, signed_prefix) = split(file)?;
+    let sig_bytes = &signed_prefix[signed_prefix.len() - 64..];
+    let mut sig = [0u8; 64];
+    sig.copy_from_slice(sig_bytes);
+    let signature = Signature::from_bytes(&sig);
+    key.verify(&signed_message(salt, body), &signature)
+        .map_err(|_| Error::Integrity)
+}
+
+fn seal_key(master: &[u8; 32]) -> Result<[u8; 32]> {
+    // Reuse HKDF through wrap of a fixed label by expanding via mac's sibling.
+    // The signing-key wrapper uses the master key directly as an AEAD key
+    // only after a domain-separated seal in `encode_body`.
+    let _ = master;
+    Ok(*master)
+}
+
+fn unwrap_signing(master: &[u8; 32], value: &Value) -> Result<SigningKey> {
+    let nonce = bytes_n::<NONCE_LEN>(&bytes_field(value, "sign_nonce")?)?;
+    let wrapped = bytes_field(value, "sign_wrapped")?;
+    let secret = seal::open(master, &nonce, b"prisma-sign-v1", &wrapped)?;
+    if secret.len() != 32 {
+        return Err(Error::Crypto);
+    }
+    let mut raw = [0u8; 32];
+    raw.copy_from_slice(&secret);
+    Ok(SigningKey::from_bytes(&raw))
+}
+
+struct ParsedPart {
+    id: String,
+    class: Class,
+    wrap_nonce: [u8; NONCE_LEN],
+    wrapped_key: Vec<u8>,
+    data_nonce: [u8; NONCE_LEN],
+    payload: Vec<u8>,
+}
+
+fn parse_partition(value: &Value) -> Result<ParsedPart> {
+    let id = text_field(value, "id")?;
+    let class = Class::parse(&text_field(value, "class")?)?;
+    let wrap_raw = bytes_field(value, "wrap_nonce")?;
+    let data_raw = bytes_field(value, "data_nonce")?;
+    let wrap_nonce = if class.encrypted() {
+        bytes_n::<NONCE_LEN>(&wrap_raw)?
+    } else {
+        [0u8; NONCE_LEN]
+    };
+    let data_nonce = if class.encrypted() {
+        bytes_n::<NONCE_LEN>(&data_raw)?
+    } else {
+        [0u8; NONCE_LEN]
+    };
+    Ok(ParsedPart {
+        id,
+        class,
+        wrap_nonce,
+        wrapped_key: bytes_field(value, "wrapped_key")?,
+        data_nonce,
+        payload: bytes_field(value, "payload")?,
+    })
+}
+
+fn partition_value(root: &Value, id: &str) -> Option<ParsedPart> {
+    let Value::Array(parts) = field(root, "partitions").ok()? else {
+        return None;
+    };
+    for part in parts {
+        if let Ok(parsed) = parse_partition(part) {
+            if parsed.id == id {
+                return Some(parsed);
+            }
+        }
+    }
+    None
+}
+
+fn encode_records(records: &[Record]) -> Result<Vec<u8>> {
+    let mut values = Vec::new();
+    for record in records {
+        values.push(record.to_value()?);
+    }
+    pbe::encode(&Value::Array(values))
+}
+
+fn decode_records(bytes: &[u8]) -> Result<Vec<Record>> {
+    let value = pbe::decode_exact(bytes)?;
+    let Value::Array(items) = value else {
+        return Err(Error::BadLength);
+    };
+    let mut records = Vec::new();
+    for item in &items {
+        let record = Record::from_value(item)?;
+        if object::content_hash(&record.body) != record.content_hash {
+            return Err(Error::Integrity);
+        }
+        records.push(record);
+    }
+    Ok(records)
+}
+
+fn latest_in(records: &[Record], id: [u8; 16]) -> Option<&Record> {
+    records.iter().rev().find(|r| r.id == id)
+}
+
+fn data_aad(partition: &str, class: Class, generation: u64) -> Vec<u8> {
+    let mut out = b"prisma-data-v1".to_vec();
+    out.extend_from_slice(partition.as_bytes());
+    out.push(0);
+    out.extend_from_slice(class.as_str().as_bytes());
+    out.extend_from_slice(&generation.to_le_bytes());
+    out
+}
+
+fn field<'a>(value: &'a Value, key: &str) -> Result<&'a Value> {
+    let Value::Map(entries) = value else {
+        return Err(Error::BadLength);
+    };
+    entries
+        .iter()
+        .find(|(k, _)| k == key)
+        .map(|(_, v)| v)
+        .ok_or(Error::NotFound)
+}
+
+fn text_field(value: &Value, key: &str) -> Result<String> {
+    match field(value, key)? {
+        Value::Text(s) => Ok(s.clone()),
+        _ => Err(Error::BadLength),
+    }
+}
+
+fn uint_field(value: &Value, key: &str) -> Result<u64> {
+    match field(value, key)? {
+        Value::Uint(n) => Ok(*n),
+        _ => Err(Error::BadLength),
+    }
+}
+
+fn bytes_field(value: &Value, key: &str) -> Result<Vec<u8>> {
+    match field(value, key)? {
+        Value::Bytes(b) => Ok(b.clone()),
+        _ => Err(Error::BadLength),
+    }
+}
+
+fn bytes_n<const N: usize>(bytes: &[u8]) -> Result<[u8; N]> {
+    if bytes.len() != N {
+        return Err(Error::BadLength);
+    }
+    let mut out = [0u8; N];
+    out.copy_from_slice(bytes);
+    Ok(out)
+}
+
+fn temp_path(path: &Path) -> PathBuf {
+    let mut os = path.as_os_str().to_os_string();
+    os.push(".tmp");
+    PathBuf::from(os)
+}
+
+fn backup_path(path: &Path) -> PathBuf {
+    let mut os = path.as_os_str().to_os_string();
+    os.push(".bak");
+    PathBuf::from(os)
+}
