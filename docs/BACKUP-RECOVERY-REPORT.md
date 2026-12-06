@@ -2,11 +2,9 @@
 
 2026-12-06。备份的是 Hub 共享记忆文件，不是 Git 仓库，也不是 AURUM 私人通信。
 
-| 路径 | SHA-256 |
-|---|---|
-| `~/Veltrix-Workspace/memory/SHARED.md` | `98ed625a3507bb6d8872d0498af3332026506d9b3312ce4dc7262d6df78bd75f` |
-| `~/Veltrix-Universalis/backup/SHARED.md` | 同一哈希 |
-| `/tmp/universalis-restore/SHARED.md` | 同一哈希，`cmp` 通过 |
+交接段写入之前，三份副本的 SHA-256 都是 `98ed625a3507bb6d8872d0498af3332026506d9b3312ce4dc7262d6df78bd75f`。
+
+写入交接段之后重新复制并比对，当前三份副本的 SHA-256 是 `1372675348d151b0c98c3ffef3f188113a3ff000be1edca9291003619dfdb931`。`cmp` 通过。
 
 `backup/` 不进入 Prisma 的 Git 提交。Git 历史不能代替这份文件副本。
 
