@@ -1,6 +1,6 @@
 # Hub 备份恢复演练
 
-章程里给出的哈希 `1372675348d151b0c98c3ffef3f188113a3ff000be1edca9291003619dfdb931` 对不上现在的 Hub 文件。演练当时的文件哈希是 `2d823c07c5cd618b3c000dbbe7967c30789f1c3cdd86c3dbed18745365b08683`。写入这次交接段之后，当前 SHA-256 是 `edc8842fcb6e1a0c53ea205ba0f7adce0be8056fd093321d6db01285fdb227cd`，备份副本已按这个哈希重新复制。
+章程里给出的哈希 `1372675348d151b0c98c3ffef3f188113a3ff000be1edca9291003619dfdb931` 对不上现在的 Hub 文件。演练当时的文件哈希是 `2d823c07c5cd618b3c000dbbe7967c30789f1c3cdd86c3dbed18745365b08683`。MEMORIA 开始前的时间点副本是 `backup/SHARED-20261206-memoria.md`，SHA-256 `edc8842fcb6e1a0c53ea205ba0f7adce0be8056fd093321d6db01285fdb227cd`。它被复制到 `/tmp/memoria-restore/SHARED.md` 并通过 `cmp`。正在使用的 Hub 文件没有被这个副本覆盖。之后如果再追加交接文字，活文件的哈希会变，这不表示那份时间点副本失效。
 
 演练没有替换正在使用的 Hub 文件。步骤是：
 
