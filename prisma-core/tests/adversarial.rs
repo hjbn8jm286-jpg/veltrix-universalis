@@ -13,7 +13,7 @@ fn fill(buf: &mut [u8]) -> prisma_core::Result<()> {
     Ok(())
 }
 
-fn sample() -> Vec<u8> {
+fn sample() -> portable::Built {
     portable::create(
         b"pw",
         &[
@@ -30,9 +30,10 @@ fn sample() -> Vec<u8> {
 
 #[test]
 fn rejects_test_kdf_without_explicit_policy_and_unknown_id() {
-    let bytes = sample();
+    let built = sample();
+    let bytes = &built.container;
     assert!(matches!(
-        portable::read_named(&bytes, b"pw", "owner", "private", "b.txt", OpenPolicy::DEPLOY),
+        portable::read_named(bytes, b"pw", "owner", "private", "b.txt", OpenPolicy::DEPLOY, &built.auth),
         Err(Error::Unsupported(_))
     ));
     assert!(matches!(portable::header_kdf(&[0, 0, 0, 0, 1, 0, 9, 9]), Err(_)));
@@ -40,25 +41,26 @@ fn rejects_test_kdf_without_explicit_policy_and_unknown_id() {
     unknown[6] = 9;
     unknown[7] = 0;
     assert!(matches!(
-        portable::read_named(&unknown, b"pw", "owner", "public", "a.txt", OpenPolicy::TEST),
+        portable::read_named(&unknown, b"pw", "owner", "public", "a.txt", OpenPolicy::TEST, &built.auth),
         Err(Error::Unsupported(_))
     ));
 }
 
 #[test]
 fn tamper_wrong_key_and_rights() {
-    let bytes = sample();
-    assert!(portable::read_named(&bytes, b"nope", "owner", "private", "b.txt", OpenPolicy::TEST).is_err());
+    let built = sample();
+    let bytes = &built.container;
+    assert!(portable::read_named(bytes, b"nope", "owner", "private", "b.txt", OpenPolicy::TEST, &built.auth).is_err());
     assert_eq!(
-        portable::read_named(&bytes, b"pw", "outsider", "private", "b.txt", OpenPolicy::TEST),
+        portable::read_named(bytes, b"pw", "outsider", "private", "b.txt", OpenPolicy::TEST, &built.auth),
         Err(Error::Denied)
     );
     let mut flipped = bytes.clone();
     let i = flipped.len() / 2;
     flipped[i] ^= 0x5a;
-    assert!(portable::read_named(&flipped, b"pw", "owner", "private", "b.txt", OpenPolicy::TEST).is_err());
+    assert!(portable::read_named(&flipped, b"pw", "owner", "private", "b.txt", OpenPolicy::TEST, &built.auth).is_err());
     assert_eq!(
-        portable::read_named(&bytes, b"pw", "owner", "restricted", "c.txt", OpenPolicy::TEST).unwrap(),
+        portable::read_named(bytes, b"pw", "owner", "restricted", "c.txt", OpenPolicy::TEST, &built.auth).unwrap(),
         b"team"
     );
 }
@@ -123,6 +125,6 @@ fn hostile_parser_inputs_do_not_panic() {
             *byte = (seed as u8).wrapping_mul(13).wrapping_add(i as u8);
         }
         let _ = prisma_core::pbe::decode_exact(&junk);
-        let _ = portable::read_named(&junk, b"x", "owner", "public", "a", OpenPolicy::TEST);
+        let _ = portable::read_named(&junk, b"x", "owner", "public", "a", OpenPolicy::TEST, b"");
     }
 }

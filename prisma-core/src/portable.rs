@@ -25,13 +25,18 @@ pub struct Input<'a> {
     pub bytes: &'a [u8],
 }
 
+pub struct Built {
+    pub container: Vec<u8>,
+    pub auth: Vec<u8>,
+}
+
 pub fn create<'a>(
     password: &[u8],
     files: &[Input<'a>],
     kdf_id: u16,
     policy: seal::OpenPolicy,
     fill: &mut dyn FnMut(&mut [u8]) -> Result<()>,
-) -> Result<Vec<u8>> {
+) -> Result<Built> {
     let salt = seal::random_from::<16>(fill)?;
     let mut master = seal::derive_master(password, &salt, kdf_id, policy)?;
     let mut seed = [0u8; 32];
@@ -71,8 +76,11 @@ pub fn create<'a>(
         }
     }
     let generation = 1u64;
+    let mut container_id = [0u8; 16];
+    fill(&mut container_id)?;
     let body = encode_body(
         generation,
+        &container_id,
         &classes,
         &names,
         &records,
@@ -94,9 +102,10 @@ pub fn create<'a>(
     frame.extend_from_slice(&sig);
     let tag = seal::mac(&master, &frame)?;
     frame.extend_from_slice(&tag);
+    let auth = crate::witness::encode(&master, &container_id, 1, &[])?;
     seal::wipe(&mut master);
     seal::wipe(&mut seed);
-    Ok(frame)
+    Ok(Built { container: frame, auth })
 }
 
 pub fn header_kdf(bytes: &[u8]) -> Result<u16> {
@@ -117,11 +126,27 @@ pub fn read_named(
     partition: &str,
     name: &str,
     policy: seal::OpenPolicy,
+    auth: &[u8],
 ) -> Result<Vec<u8>> {
     let (mut master, body) = authenticate(bytes, password, policy)?;
     let value = pbe::decode_exact(body)?;
     let generation = uint_field(&value, "generation")?;
-    let grants = grants_of(&value)?;
+    let mut grants = grants_of(&value)?;
+    let schedule = optional_uint(&value, "key_schedule")?.unwrap_or(1);
+    if schedule >= 2 {
+        let container_id = bytes_n::<16>(&bytes_field(&value, "container_id")?)?;
+        if auth.is_empty() {
+            seal::wipe(&mut master);
+            return Err(Error::Denied);
+        }
+        let (auth_generation, revocations) = crate::witness::decode(auth, &master, &container_id)?;
+        let body_generation = optional_uint(&value, "auth_generation")?.unwrap_or(generation);
+        if auth_generation < body_generation {
+            seal::wipe(&mut master);
+            return Err(Error::Denied);
+        }
+        crate::witness::restrict(&mut grants, &revocations);
+    }
     access::require(&grants, subject, partition, access::READ)?;
     let Value::Array(parts) = field(&value, "partitions")? else {
         return Err(Error::BadLength);
@@ -154,6 +179,7 @@ pub fn read_named(
 
 fn encode_body(
     generation: u64,
+    container_id: &[u8; 16],
     classes: &[Class; 3],
     names: &[&str; 3],
     records: &[Vec<Record>; 3],
@@ -193,14 +219,21 @@ fn encode_body(
         ])?);
     }
     let sign_nonce = seal::random_from::<NONCE_LEN>(fill)?;
-    let sign_wrapped = seal::seal(master, &sign_nonce, b"prisma-sign-v1", &signing.to_bytes())?;
+    let mut wrapping = seal::sign_wrap_key(master)?;
+    let sign_wrapped = seal::seal(&wrapping, &sign_nonce, b"prisma-sign-v1", &signing.to_bytes())?;
+    seal::wipe(&mut wrapping);
     let value = pbe::map(vec![
         ("adapter", Value::Text(String::from(ADAPTER))),
+        ("auth_generation", Value::Uint(1)),
+        ("container_id", Value::Bytes(container_id.to_vec())),
         ("generation", Value::Uint(generation)),
         ("grants", Value::Array(grants)),
+        ("key_schedule", Value::Uint(2)),
         ("partitions", Value::Array(parts)),
+        ("revocations", Value::Array(Vec::new())),
         ("sign_nonce", Value::Bytes(sign_nonce.to_vec())),
         ("sign_pub", Value::Bytes(signing.verifying_key().to_bytes().to_vec())),
+        ("sign_wrap", Value::Text(String::from("purpose-v1"))),
         ("sign_wrapped", Value::Bytes(sign_wrapped)),
     ])?;
     pbe::encode(&value)
@@ -319,6 +352,17 @@ fn uint_field(value: &Value, key: &str) -> Result<u64> {
     match field(value, key)? {
         Value::Uint(n) => Ok(*n),
         _ => Err(Error::BadLength),
+    }
+}
+
+fn optional_uint(value: &Value, key: &str) -> Result<Option<u64>> {
+    let Value::Map(entries) = value else {
+        return Err(Error::BadLength);
+    };
+    match entries.iter().find(|(k, _)| k == key).map(|(_, v)| v) {
+        None => Ok(None),
+        Some(Value::Uint(n)) => Ok(Some(*n)),
+        Some(_) => Err(Error::BadLength),
     }
 }
 

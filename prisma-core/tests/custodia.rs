@@ -75,6 +75,20 @@ fn backup_restore_keeps_a_revocation() {
         Err(Error::Denied)
     );
     assert_eq!(saved.read_named(&TestSubject::new("reader"), "public", "note.txt"), Err(Error::Denied));
+    let backup = fs::read(format!("{}.bak", path.display())).unwrap();
+    let auth = fs::read(format!("{}.auth", path.display())).unwrap();
+    assert_eq!(
+        prisma_core::portable::read_named(&backup, password(), "reader", "public", "note.txt", OpenPolicy::TEST, &auth),
+        Err(Error::Denied)
+    );
+    assert_eq!(
+        prisma_core::portable::read_named(&backup, password(), "owner", "public", "note.txt", OpenPolicy::TEST, b""),
+        Err(Error::Denied)
+    );
+    assert_eq!(
+        prisma_core::portable::read_named(&backup, password(), "owner", "public", "note.txt", OpenPolicy::TEST, &auth).unwrap(),
+        b"body"
+    );
 }
 
 #[test]

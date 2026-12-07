@@ -971,75 +971,36 @@ fn apply_revocations(grants: &mut [Grant], revocations: &[Revocation]) {
 }
 
 fn write_auth(container: &Container) -> Result<()> {
-    let mut key = seal::auth_key(&container.master)?;
-    let mut body = Vec::new();
-    body.extend_from_slice(b"PRAU");
-    body.extend_from_slice(&1u16.to_le_bytes());
-    body.extend_from_slice(&container.container_id);
-    body.extend_from_slice(&container.auth_generation.to_le_bytes());
-    body.extend_from_slice(&(container.revocations.len() as u32).to_le_bytes());
-    for rev in &container.revocations {
-        push_auth_str(&mut body, &rev.subject)?;
-        push_auth_str(&mut body, &rev.partition)?;
-        body.extend_from_slice(&rev.rights.to_le_bytes());
-    }
-    let tag = seal::mac_key(&key, &body)?;
-    body.extend_from_slice(&tag);
-    let result = fs::write(auth_path(&container.path), &body).map_err(|err| Error::Io(err.to_string()));
-    seal::wipe(&mut key);
-    result
+    let revocations: Vec<crate::witness::Revocation> = container
+        .revocations
+        .iter()
+        .map(|rev| crate::witness::Revocation {
+            subject: rev.subject.clone(),
+            partition: rev.partition.clone(),
+            rights: rev.rights,
+        })
+        .collect();
+    let bytes = crate::witness::encode(
+        &container.master,
+        &container.container_id,
+        container.auth_generation,
+        &revocations,
+    )?;
+    fs::write(auth_path(&container.path), bytes).map_err(|err| Error::Io(err.to_string()))
 }
 
 fn read_auth(path: &Path, master: &[u8; 32], container_id: &[u8; 16]) -> Result<AuthState> {
     let bytes = fs::read(path).map_err(|_| Error::NotFound)?;
-    if bytes.len() < 4 + 2 + 16 + 8 + 4 + 32 || &bytes[0..4] != b"PRAU" {
-        return Err(Error::Integrity);
-    }
-    let mut key = seal::auth_key(master)?;
-    let (body, tag) = bytes.split_at(bytes.len() - 32);
-    let checked = seal::check_mac_key(&key, body, tag);
-    seal::wipe(&mut key);
-    checked?;
-    let id = &body[6..22];
-    if id != container_id {
-        return Err(Error::Integrity);
-    }
-    let generation = u64::from_le_bytes(body[22..30].try_into().unwrap());
-    let count = u32::from_le_bytes(body[30..34].try_into().unwrap()) as usize;
-    let mut cursor = 34;
-    let mut revocations = Vec::new();
-    for _ in 0..count {
-        let (subject, next) = take_auth_str(body, cursor)?;
-        let (partition, next) = take_auth_str(body, next)?;
-        if next + 4 > body.len() {
-            return Err(Error::Truncated);
-        }
-        let rights = u32::from_le_bytes(body[next..next + 4].try_into().unwrap());
-        cursor = next + 4;
-        revocations.push(Revocation { subject, partition, rights });
-    }
-    Ok(AuthState { generation, revocations })
-}
-
-fn push_auth_str(out: &mut Vec<u8>, value: &str) -> Result<()> {
-    if value.len() > 64 {
-        return Err(Error::BadLength);
-    }
-    out.push(value.len() as u8);
-    out.extend_from_slice(value.as_bytes());
-    Ok(())
-}
-
-fn take_auth_str(bytes: &[u8], at: usize) -> Result<(String, usize)> {
-    if at >= bytes.len() {
-        return Err(Error::Truncated);
-    }
-    let len = bytes[at] as usize;
-    let start = at + 1;
-    let end = start + len;
-    if end > bytes.len() {
-        return Err(Error::Truncated);
-    }
-    let text = std::str::from_utf8(&bytes[start..end]).map_err(|_| Error::BadUtf8)?;
-    Ok((text.to_string(), end))
+    let (generation, revocations) = crate::witness::decode(&bytes, master, container_id)?;
+    Ok(AuthState {
+        generation,
+        revocations: revocations
+            .into_iter()
+            .map(|rev| Revocation {
+                subject: rev.subject,
+                partition: rev.partition,
+                rights: rev.rights,
+            })
+            .collect(),
+    })
 }

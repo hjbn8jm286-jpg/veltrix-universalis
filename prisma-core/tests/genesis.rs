@@ -225,7 +225,7 @@ fn portable_container_opens_on_the_host() {
         },
     ];
     let mut counter = 1u8;
-    let bytes = prisma_core::portable::create(
+    let built = prisma_core::portable::create(
         b"guest-prisma-pw",
         &files,
         prisma_core::seal::KDF_TEST_ONLY,
@@ -238,31 +238,35 @@ fn portable_container_opens_on_the_host() {
         Ok(())
     })
     .unwrap();
+    let bytes = &built.container;
     let path = std::env::temp_dir().join(format!("prisma-portable-{}.prsm", std::process::id()));
-    std::fs::write(&path, &bytes).unwrap();
+    std::fs::write(&path, bytes).unwrap();
+    std::fs::write(format!("{}.auth", path.display()), &built.auth).unwrap();
     let container = Container::open_policy(&path, b"guest-prisma-pw", prisma_core::seal::OpenPolicy::TEST).unwrap();
     container.verify().unwrap();
     assert!(Container::open(&path, b"guest-prisma-pw").is_err());
     assert_eq!(
         prisma_core::portable::read_named(
-            &bytes,
+            bytes,
             b"guest-prisma-pw",
             "owner",
             "private",
             "private.txt",
             prisma_core::seal::OpenPolicy::TEST,
+            &built.auth,
         )
         .unwrap(),
         b"private-fact"
     );
     assert_eq!(
         prisma_core::portable::read_named(
-            &bytes,
+            bytes,
             b"guest-prisma-pw",
             "outsider",
             "private",
             "private.txt",
             prisma_core::seal::OpenPolicy::TEST,
+            &built.auth,
         ),
         Err(Error::Denied)
     );

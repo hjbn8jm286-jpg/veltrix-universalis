@@ -18,6 +18,7 @@ pub mod object;
 pub mod pbe;
 pub mod portable;
 pub mod seal;
+pub mod witness;
 
 pub use access::{Grant, ADMIN, APPEND, GRANT, READ, WRITE};
 #[cfg(feature = "std")]
