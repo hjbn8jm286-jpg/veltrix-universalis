@@ -91,6 +91,13 @@ fn backup_restore_keeps_a_revocation() {
     );
     fs::remove_file(format!("{}.auth", path.display())).unwrap();
     assert_eq!(container.save(), Err(Error::Denied));
+    let (path, mut stale) = sample();
+    stale.grant(&owner(), "reader", "public", READ).unwrap();
+    let _ = stale.import_raw(&owner(), "public", "note.txt", b"body").unwrap();
+    let mut current = Container::open_policy(&path, password(), OpenPolicy::TEST).unwrap();
+    current.revoke(&owner(), "reader", "public", READ).unwrap();
+    fs::remove_file(&path).unwrap();
+    assert_eq!(stale.save(), Err(Error::Denied));
 }
 
 #[test]

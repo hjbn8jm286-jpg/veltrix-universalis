@@ -418,8 +418,9 @@ impl Container {
                 Err(err) => return Err(err),
             }
         }
-        if self.key_schedule >= 2 && self.path.exists() {
-            match read_auth(&auth_path(&self.path), &self.master, &self.container_id) {
+        let auth_file = auth_path(&self.path);
+        if self.key_schedule >= 2 && (self.path.exists() || auth_file.exists()) {
+            match read_auth(&auth_file, &self.master, &self.container_id) {
                 Ok(state) if state.generation > self.auth_generation => return Err(Error::Denied),
                 Ok(state) => apply_revocations(&mut self.grants, &state.revocations),
                 Err(_) => return Err(Error::Denied),
