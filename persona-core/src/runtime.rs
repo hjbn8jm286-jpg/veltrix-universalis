@@ -59,9 +59,6 @@ impl Runtime {
         if self.seen.iter().any(|id| id == &message.id) {
             return self.evidence.iter().find(|item| item.message == message.id).cloned().ok_or(PersonaError::Replay);
         }
-        if self.budget == 0 {
-            return Err(PersonaError::Budget);
-        }
         let (life, capabilities, kind) = {
             let actor = self.entities.iter().find(|entity| entity.id == message.from).ok_or(PersonaError::NotFound)?;
             (actor.life, actor.capabilities, actor.kind)
@@ -77,6 +74,9 @@ impl Runtime {
             && !allows(&self.grants, &message.from, &message.to, message.payload.first().copied().unwrap_or(0), message.op as u8, self.epoch)
         {
             return Err(PersonaError::Denied);
+        }
+        if self.budget == 0 {
+            return Err(PersonaError::Budget);
         }
         self.entity_mut(&message.from)?.life = Life::Executing;
         self.budget -= 1;
