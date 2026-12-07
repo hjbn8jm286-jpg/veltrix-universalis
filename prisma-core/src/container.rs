@@ -31,6 +31,13 @@ struct Partition {
     records: Vec<Record>,
 }
 
+#[derive(Clone, Debug)]
+struct Revocation {
+    subject: String,
+    partition: String,
+    rights: u32,
+}
+
 pub struct Container {
     path: PathBuf,
     master: [u8; 32],
@@ -41,11 +48,26 @@ pub struct Container {
     partitions: BTreeMap<String, Partition>,
     grants: Vec<Grant>,
     kdf_id: u16,
+    container_id: [u8; 16],
+    auth_generation: u64,
+    revocations: Vec<Revocation>,
+    /// 1 keeps the historical signing-key wrap. 2 uses a separate derived key.
+    key_schedule: u8,
+    auth_trusted: bool,
+    adapter: String,
 }
 
 impl Drop for Container {
     fn drop(&mut self) {
         seal::wipe(&mut self.master);
+        for part in self.partitions.values_mut() {
+            if let Some(key) = part.data_key.as_mut() {
+                seal::wipe(key);
+            }
+            for record in &mut part.records {
+                seal::wipe(&mut record.body);
+            }
+        }
     }
 }
 
@@ -63,9 +85,21 @@ impl Container {
     }
 
     pub fn create_kdf(path: &Path, password: &[u8], kdf_id: u16) -> Result<Self> {
+        if kdf_id == seal::KDF_TEST_ONLY {
+            return Err(Error::Unsupported("TEST_ONLY kdf refused"));
+        }
+        Self::create_kdf_policy(path, password, kdf_id, seal::OpenPolicy::DEPLOY)
+    }
+
+    pub fn create_kdf_policy(
+        path: &Path,
+        password: &[u8],
+        kdf_id: u16,
+        policy: seal::OpenPolicy,
+    ) -> Result<Self> {
         let _ = seal::kdf_params(kdf_id)?;
         let salt = seal::random::<16>()?;
-        let master = seal::derive_master(password, &salt, kdf_id, seal::OpenPolicy::TEST)?;
+        let master = seal::derive_master(password, &salt, kdf_id, policy)?;
         let mut secret = [0u8; 32];
         getrandom::getrandom(&mut secret).map_err(|_| Error::Random)?;
         let signing = SigningKey::from_bytes(&secret);
@@ -108,9 +142,15 @@ impl Container {
             partitions,
             grants,
             kdf_id,
+            container_id: seal::random()?,
+            auth_generation: 1,
+            revocations: Vec::new(),
+            key_schedule: 2,
+            auth_trusted: true,
+            adapter: ADAPTER.into(),
         };
         container.generation = 1;
-        container.write_file(None)?;
+        container.write_file(None, false)?;
         container.loaded_generation = 1;
         Ok(container)
     }
@@ -158,9 +198,10 @@ impl Container {
         name: &str,
         bytes: &[u8],
     ) -> Result<[u8; 16]> {
+        self.require_current_auth()?;
         access::require(&self.grants, &subject.name, partition, access::WRITE)?;
         let id = self.put(partition, None, name, bytes, false)?;
-        self.write_file(None)?;
+        self.write_file(None, false)?;
         Ok(id)
     }
 
@@ -171,11 +212,12 @@ impl Container {
         id: [u8; 16],
         bytes: &[u8],
     ) -> Result<[u8; 32]> {
+        self.require_current_auth()?;
         access::require(&self.grants, &subject.name, partition, access::APPEND)?;
         let name = self.latest(partition, id)?.name;
         self.put(partition, Some(id), &name, bytes, true)?;
         let revision = self.latest(partition, id)?.revision;
-        self.write_file(None)?;
+        self.write_file(None, false)?;
         Ok(revision)
     }
 
@@ -187,10 +229,11 @@ impl Container {
         name: &str,
         bytes: &[u8],
     ) -> Result<[u8; 32]> {
+        self.require_current_auth()?;
         access::require(&self.grants, &subject.name, partition, access::WRITE)?;
         self.put(partition, Some(id), name, bytes, true)?;
         let revision = self.latest(partition, id)?.revision;
-        self.write_file(None)?;
+        self.write_file(None, false)?;
         Ok(revision)
     }
 
@@ -200,6 +243,7 @@ impl Container {
         partition: &str,
         id: [u8; 16],
     ) -> Result<Vec<u8>> {
+        self.require_current_auth()?;
         access::require(&self.grants, &subject.name, partition, access::READ)?;
         let record = self.latest(partition, id)?;
         if object::content_hash(&record.body) != record.content_hash {
@@ -218,8 +262,10 @@ impl Container {
         if subject.is_empty() || subject.len() > 64 {
             return Err(Error::Identity);
         }
+        self.require_current_auth()?;
         access::grant_to(&mut self.grants, &grantor.name, subject, partition, rights)?;
-        self.write_file(None)
+        self.auth_generation = self.auth_generation.saturating_add(1);
+        self.write_file(None, false)
     }
 
     pub fn revoke(
@@ -229,20 +275,65 @@ impl Container {
         partition: &str,
         rights: u32,
     ) -> Result<()> {
+        self.require_current_auth()?;
         access::revoke_from(&mut self.grants, &grantor.name, subject, partition, rights)?;
-        self.write_file(None)
+        self.revocations.push(Revocation {
+            subject: subject.to_string(),
+            partition: partition.to_string(),
+            rights,
+        });
+        self.auth_generation = self.auth_generation.saturating_add(1);
+        self.write_file(None, false)
     }
 
     pub fn save_with_budget(&mut self, budget: usize) -> Result<()> {
-        self.write_file(Some(budget))
+        self.write_file(Some(budget), false)
     }
 
     pub fn save(&mut self) -> Result<()> {
-        self.write_file(None)
+        self.write_file(None, false)
     }
 
     pub fn generation(&self) -> u64 {
         self.generation
+    }
+
+    pub fn container_id(&self) -> [u8; 16] {
+        self.container_id
+    }
+
+    pub fn auth_generation(&self) -> u64 {
+        self.auth_generation
+    }
+
+    pub fn read_vid(
+        &self,
+        registry: &crate::vid::VidRegistry,
+        key_id: &[u8; 16],
+        signature: &[u8; 64],
+        challenge: &[u8; 16],
+        partition: &str,
+        object: [u8; 16],
+        not_after: u64,
+    ) -> Result<Vec<u8>> {
+        self.require_current_auth()?;
+        registry.authorize(
+            &self.grants,
+            key_id,
+            signature,
+            &self.container_id,
+            challenge,
+            self.auth_generation,
+            partition,
+            "read",
+            not_after,
+            access::READ,
+        )?;
+        let record = self.latest(partition, object)?;
+        if object::content_hash(&record.body) != record.content_hash {
+            return Err(Error::Integrity);
+        }
+        Ok(record.body)
     }
 
     fn put(
@@ -288,12 +379,22 @@ impl Container {
         latest_in(&part.records, id).cloned().ok_or(Error::NotFound)
     }
 
-    fn write_file(&mut self, budget: Option<usize>) -> Result<()> {
+    fn require_current_auth(&self) -> Result<()> {
+        if self.key_schedule >= 2 && !self.auth_trusted {
+            Err(Error::Denied)
+        } else {
+            Ok(())
+        }
+    }
+
+    fn write_file(&mut self, budget: Option<usize>, replace_corrupt: bool) -> Result<()> {
         if self.path.exists() {
             let bytes = fs::read(&self.path).map_err(|e| Error::Io(e.to_string()))?;
-            let generation = file_generation(&bytes)?;
-            if generation != self.loaded_generation {
-                return Err(Error::Conflict);
+            match authenticated_generation(&bytes, &self.master) {
+                Ok(generation) if generation != self.loaded_generation => return Err(Error::Conflict),
+                Ok(_) => {}
+                Err(_) if replace_corrupt => {}
+                Err(err) => return Err(err),
             }
         }
         self.generation = self.generation.max(1);
@@ -308,6 +409,9 @@ impl Container {
         signed.extend_from_slice(&tag);
         write_atomic(&self.path, &signed, budget)?;
         self.loaded_generation = self.generation;
+        if self.key_schedule >= 2 {
+            write_auth(self)?;
+        }
         Ok(())
     }
 
@@ -347,19 +451,32 @@ impl Container {
             ])?);
         }
         let sign_nonce = seal::random::<NONCE_LEN>()?;
-        let sign_wrapped = seal::seal(
-            &seal_key(&self.master)?,
-            &sign_nonce,
-            b"prisma-sign-v1",
-            &self.signing.to_bytes(),
-        )?;
+        let wrapping = if self.key_schedule >= 2 {
+            seal::sign_wrap_key(&self.master)?
+        } else {
+            self.master
+        };
+        let sign_wrapped = seal::seal(&wrapping, &sign_nonce, b"prisma-sign-v1", &self.signing.to_bytes())?;
+        let mut revocations = Vec::new();
+        for rev in &self.revocations {
+            revocations.push(pbe::map(vec![
+                ("partition", Value::Text(rev.partition.clone())),
+                ("rights", Value::Uint(u64::from(rev.rights))),
+                ("subject", Value::Text(rev.subject.clone())),
+            ])?);
+        }
         let value = pbe::map(vec![
-            ("adapter", Value::Text(ADAPTER.into())),
+            ("adapter", Value::Text(self.adapter.clone())),
+            ("auth_generation", Value::Uint(self.auth_generation)),
+            ("container_id", Value::Bytes(self.container_id.to_vec())),
             ("generation", Value::Uint(self.generation)),
             ("grants", Value::Array(grants)),
+            ("key_schedule", Value::Uint(u64::from(self.key_schedule))),
             ("partitions", Value::Array(parts)),
+            ("revocations", Value::Array(revocations)),
             ("sign_nonce", Value::Bytes(sign_nonce.to_vec())),
             ("sign_pub", Value::Bytes(self.signing.verifying_key().to_bytes().to_vec())),
+            ("sign_wrap", Value::Text(if self.key_schedule >= 2 { "purpose-v1" } else { "legacy" }.into())),
             ("sign_wrapped", Value::Bytes(sign_wrapped)),
         ])?;
         pbe::encode(&value)
@@ -373,11 +490,15 @@ impl Container {
             check_mac_bytes(&bytes, &master)?;
         }
         let value = pbe::decode_exact(body)?;
-        if text_field(&value, "adapter")? != ADAPTER {
+        let adapter = text_field(&value, "adapter")?;
+        if adapter != ADAPTER && adapter != crate::vid::NATIVE_ADAPTER {
             return Err(Error::Identity);
         }
         let generation = uint_field(&value, "generation")?;
-        let signing = unwrap_signing(&master, &value)?;
+        let key_schedule = optional_uint(&value, "key_schedule")?.unwrap_or(1) as u8;
+        let auth_generation = optional_uint(&value, "auth_generation")?.unwrap_or(generation);
+        let container_id = optional_id(&value, "container_id")?;
+        let signing = unwrap_signing(&master, &value, key_schedule)?;
         let mut partitions = BTreeMap::new();
         let Value::Array(part_values) = field(&value, "partitions")? else {
             return Err(Error::BadLength);
@@ -426,6 +547,30 @@ impl Container {
                 rights: u32::try_from(uint_field(grant_value, "rights")?).map_err(|_| Error::Overflow)?,
             });
         }
+        let mut revocations = Vec::new();
+        if let Some(Value::Array(items)) = optional_field(&value, "revocations") {
+            for item in items {
+                revocations.push(Revocation {
+                    subject: text_field(item, "subject")?,
+                    partition: text_field(item, "partition")?,
+                    rights: u32::try_from(uint_field(item, "rights")?).map_err(|_| Error::Overflow)?,
+                });
+            }
+        }
+        apply_revocations(&mut grants, &revocations);
+        let (auth_generation, auth_trusted, revocations) = if key_schedule >= 2 {
+            match read_auth(&auth_path(path), &master, &container_id) {
+                Ok(state) => {
+                    let mut merged = revocations;
+                    merged.extend(state.revocations);
+                    apply_revocations(&mut grants, &merged);
+                    (auth_generation.max(state.generation), true, merged)
+                }
+                Err(_) => (auth_generation, false, revocations),
+            }
+        } else {
+            (auth_generation, true, revocations)
+        };
         let pub_bytes = bytes_field(&value, "sign_pub")?;
         if pub_bytes.as_slice() != signing.verifying_key().as_bytes() {
             return Err(Error::Integrity);
@@ -442,6 +587,12 @@ impl Container {
             partitions,
             grants,
             kdf_id,
+            container_id,
+            auth_generation,
+            revocations,
+            key_schedule,
+            auth_trusted,
+            adapter,
         })
     }
 }
@@ -460,7 +611,25 @@ pub fn recover_policy(path: &Path, password: &[u8], policy: seal::OpenPolicy) ->
     if !password_opens(&previous, password, policy) {
         return Err(Error::Integrity);
     }
-    write_atomic(path, &previous, None)?;
+    let stage = path.with_extension("stage");
+    write_atomic(&stage, &previous, None)?;
+    let loaded = Container::load(&stage, password, true, policy);
+    let _ = fs::remove_file(auth_path(&stage));
+    let _ = fs::remove_file(&stage);
+    let mut loaded = loaded?;
+    if loaded.key_schedule >= 2 {
+        match read_auth(&auth_path(path), &loaded.master, &loaded.container_id) {
+            Ok(state) => {
+                loaded.revocations.extend(state.revocations);
+                apply_revocations(&mut loaded.grants, &loaded.revocations);
+                loaded.auth_generation = loaded.auth_generation.max(state.generation);
+                loaded.auth_trusted = true;
+            }
+            Err(_) => return Err(Error::Denied),
+        }
+    }
+    loaded.path = path.to_path_buf();
+    loaded.write_file(None, true)?;
     Ok(())
 }
 
@@ -527,7 +696,8 @@ fn split(bytes: &[u8]) -> Result<(u16, [u8; 16], &[u8], &[u8])> {
     Ok((kdf_id, salt, &bytes[28..body_end], &bytes[..sig_end]))
 }
 
-fn file_generation(bytes: &[u8]) -> Result<u64> {
+fn authenticated_generation(bytes: &[u8], master: &[u8; 32]) -> Result<u64> {
+    check_mac_bytes(bytes, master)?;
     let body = split(bytes)?.2;
     uint_field(&pbe::decode_exact(body)?, "generation")
 }
@@ -565,18 +735,15 @@ fn verify_signature(kdf_id: u16, salt: &[u8; 16], body: &[u8], file: &[u8], key:
         .map_err(|_| Error::Integrity)
 }
 
-fn seal_key(master: &[u8; 32]) -> Result<[u8; 32]> {
-    // Reuse HKDF through wrap of a fixed label by expanding via mac's sibling.
-    // The signing-key wrapper uses the master key directly as an AEAD key
-    // only after a domain-separated seal in `encode_body`.
-    let _ = master;
-    Ok(*master)
-}
-
-fn unwrap_signing(master: &[u8; 32], value: &Value) -> Result<SigningKey> {
+fn unwrap_signing(master: &[u8; 32], value: &Value, key_schedule: u8) -> Result<SigningKey> {
     let nonce = bytes_n::<NONCE_LEN>(&bytes_field(value, "sign_nonce")?)?;
     let wrapped = bytes_field(value, "sign_wrapped")?;
-    let secret = seal::open(master, &nonce, b"prisma-sign-v1", &wrapped)?;
+    let key = if key_schedule >= 2 {
+        seal::sign_wrap_key(master)?
+    } else {
+        *master
+    };
+    let secret = seal::open(&key, &nonce, b"prisma-sign-v1", &wrapped)?;
     if secret.len() != 32 {
         return Err(Error::Crypto);
     }
@@ -721,4 +888,125 @@ fn backup_path(path: &Path) -> PathBuf {
     let mut os = path.as_os_str().to_os_string();
     os.push(".bak");
     PathBuf::from(os)
+}
+
+fn auth_path(path: &Path) -> PathBuf {
+    let mut os = path.as_os_str().to_os_string();
+    os.push(".auth");
+    PathBuf::from(os)
+}
+
+struct AuthState {
+    generation: u64,
+    revocations: Vec<Revocation>,
+}
+
+fn optional_field<'a>(value: &'a Value, key: &str) -> Option<&'a Value> {
+    let Value::Map(entries) = value else {
+        return None;
+    };
+    entries.iter().find(|(k, _)| k == key).map(|(_, v)| v)
+}
+
+fn optional_uint(value: &Value, key: &str) -> Result<Option<u64>> {
+    match optional_field(value, key) {
+        None => Ok(None),
+        Some(Value::Uint(n)) => Ok(Some(*n)),
+        Some(_) => Err(Error::BadLength),
+    }
+}
+
+fn optional_id(value: &Value, key: &str) -> Result<[u8; 16]> {
+    match optional_field(value, key) {
+        None => Ok([0u8; 16]),
+        Some(Value::Bytes(bytes)) => bytes_n(bytes),
+        Some(_) => Err(Error::BadLength),
+    }
+}
+
+fn apply_revocations(grants: &mut [Grant], revocations: &[Revocation]) {
+    for rev in revocations {
+        if let Some(grant) = grants
+            .iter_mut()
+            .find(|grant| grant.subject == rev.subject && grant.partition == rev.partition)
+        {
+            if grant.rights & ADMIN == 0 {
+                grant.rights &= !rev.rights;
+            }
+        }
+    }
+}
+
+fn write_auth(container: &Container) -> Result<()> {
+    let mut key = seal::auth_key(&container.master)?;
+    let mut body = Vec::new();
+    body.extend_from_slice(b"PRAU");
+    body.extend_from_slice(&1u16.to_le_bytes());
+    body.extend_from_slice(&container.container_id);
+    body.extend_from_slice(&container.auth_generation.to_le_bytes());
+    body.extend_from_slice(&(container.revocations.len() as u32).to_le_bytes());
+    for rev in &container.revocations {
+        push_auth_str(&mut body, &rev.subject)?;
+        push_auth_str(&mut body, &rev.partition)?;
+        body.extend_from_slice(&rev.rights.to_le_bytes());
+    }
+    let tag = seal::mac_key(&key, &body)?;
+    body.extend_from_slice(&tag);
+    let result = fs::write(auth_path(&container.path), &body).map_err(|err| Error::Io(err.to_string()));
+    seal::wipe(&mut key);
+    result
+}
+
+fn read_auth(path: &Path, master: &[u8; 32], container_id: &[u8; 16]) -> Result<AuthState> {
+    let bytes = fs::read(path).map_err(|_| Error::NotFound)?;
+    if bytes.len() < 4 + 2 + 16 + 8 + 4 + 32 || &bytes[0..4] != b"PRAU" {
+        return Err(Error::Integrity);
+    }
+    let mut key = seal::auth_key(master)?;
+    let (body, tag) = bytes.split_at(bytes.len() - 32);
+    let checked = seal::check_mac_key(&key, body, tag);
+    seal::wipe(&mut key);
+    checked?;
+    let id = &body[6..22];
+    if id != container_id {
+        return Err(Error::Integrity);
+    }
+    let generation = u64::from_le_bytes(body[22..30].try_into().unwrap());
+    let count = u32::from_le_bytes(body[30..34].try_into().unwrap()) as usize;
+    let mut cursor = 34;
+    let mut revocations = Vec::new();
+    for _ in 0..count {
+        let (subject, next) = take_auth_str(body, cursor)?;
+        let (partition, next) = take_auth_str(body, next)?;
+        if next + 4 > body.len() {
+            return Err(Error::Truncated);
+        }
+        let rights = u32::from_le_bytes(body[next..next + 4].try_into().unwrap());
+        cursor = next + 4;
+        revocations.push(Revocation { subject, partition, rights });
+    }
+    Ok(AuthState { generation, revocations })
+}
+
+fn push_auth_str(out: &mut Vec<u8>, value: &str) -> Result<()> {
+    if value.len() > 64 {
+        return Err(Error::BadLength);
+    }
+    out.push(value.len() as u8);
+    out.extend_from_slice(value.as_bytes());
+    Ok(())
+}
+
+fn take_auth_str(bytes: &[u8], at: usize) -> Result<(String, usize)> {
+    if at >= bytes.len() {
+        return Err(Error::Truncated);
+    }
+    let len = bytes[at] as usize;
+    let start = at + 1;
+    let end = start + len;
+    if end > bytes.len() {
+        return Err(Error::Truncated);
+    }
+    let text = std::str::from_utf8(&bytes[start..end]).map_err(|_| Error::BadUtf8)?;
+    Ok((text.to_string(), end))
 }

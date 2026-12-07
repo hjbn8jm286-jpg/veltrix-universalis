@@ -69,7 +69,7 @@ fn append_does_not_grant_rename_and_revoke_hides_new_reads() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("box.prsm");
-    let mut container = Container::create_kdf(&path, b"pw", KDF_TEST_ONLY).unwrap();
+    let mut container = Container::create_kdf_policy(&path, b"pw", KDF_TEST_ONLY, OpenPolicy::TEST).unwrap();
     let id = container.import_raw(&TestSubject::new("owner"), "public", "n.txt", b"v1").unwrap();
     container.grant(&TestSubject::new("owner"), "reader", "public", READ).unwrap();
     container.grant(&TestSubject::new("owner"), "adder", "public", APPEND).unwrap();

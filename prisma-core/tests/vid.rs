@@ -16,27 +16,33 @@ fn possession_is_required_and_revocation_closes_later_use() {
     let public = key.public_key();
     let mut registry = VidRegistry::default();
     let id = registry.enroll(&public, "owner").unwrap();
+    let container = [1u8; 16];
     let challenge = [7u8; 16];
-    let signature = key.sign(&challenge, 3, "private", "read", "owner").unwrap();
+    let signature = key.sign(&container, &challenge, 3, "private", "read", "owner", 3).unwrap();
     let grants = [grant("owner", ADMIN)];
     registry
-        .authorize(&grants, &id, &signature, &challenge, 3, "private", "read", READ)
+        .authorize(&grants, &id, &signature, &container, &challenge, 3, "private", "read", 3, READ)
         .unwrap();
 
     let wrong = VidKey::generate().unwrap();
-    let forged = wrong.sign(&challenge, 3, "private", "read", "owner").unwrap();
+    let forged = wrong.sign(&container, &challenge, 3, "private", "read", "owner", 3).unwrap();
     assert_eq!(
-        registry.authorize(&grants, &id, &forged, &challenge, 3, "private", "read", READ),
+        registry.authorize(&grants, &id, &forged, &container, &challenge, 3, "private", "read", 3, READ),
+        Err(Error::Identity)
+    );
+    let other = [2u8; 16];
+    assert_eq!(
+        registry.authorize(&grants, &id, &signature, &other, &challenge, 3, "private", "read", 3, READ),
         Err(Error::Identity)
     );
     assert_eq!(
-        registry.authorize(&grants, &id, &signature, &challenge, 4, "private", "read", READ),
+        registry.authorize(&grants, &id, &signature, &container, &challenge, 4, "private", "read", 4, READ),
         Err(Error::Identity)
     );
 
     registry.revoke(&id).unwrap();
     assert_eq!(
-        registry.authorize(&grants, &id, &signature, &challenge, 3, "private", "read", READ),
+        registry.authorize(&grants, &id, &signature, &container, &challenge, 3, "private", "read", 3, READ),
         Err(Error::Identity)
     );
     let mut expected = Vec::new();
@@ -53,15 +59,16 @@ fn a_valid_proof_does_not_add_rights() {
     let key = VidKey::generate().unwrap();
     let mut registry = VidRegistry::default();
     let id = registry.enroll(&key.public_key(), "reader").unwrap();
+    let container = [9u8; 16];
     let challenge = [9u8; 16];
-    let signature = key.sign(&challenge, 1, "private", "read", "reader").unwrap();
+    let signature = key.sign(&container, &challenge, 1, "private", "read", "reader", 1).unwrap();
     let grants = [grant("reader", READ)];
     assert_eq!(
-        registry.authorize(&grants, &id, &signature, &challenge, 1, "private", "write", READ),
+        registry.authorize(&grants, &id, &signature, &container, &challenge, 1, "private", "write", 1, READ),
         Err(Error::Identity)
     );
     assert_eq!(
-        registry.authorize(&grants, &id, &signature, &challenge, 1, "private", "read", access::WRITE),
+        registry.authorize(&grants, &id, &signature, &container, &challenge, 1, "private", "read", 1, access::WRITE),
         Err(Error::Denied)
     );
 }

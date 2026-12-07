@@ -19,7 +19,13 @@ fn partitions_rights_recovery_and_raw_bytes() {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     let path = dir.join("sample.prsm");
-    let mut container = Container::create_kdf(&path, password(), prisma_core::seal::KDF_TEST_ONLY).unwrap();
+    let mut container = Container::create_kdf_policy(
+        &path,
+        password(),
+        prisma_core::seal::KDF_TEST_ONLY,
+        prisma_core::seal::OpenPolicy::TEST,
+    )
+    .unwrap();
 
     let samples: [(&str, &[u8]); 6] = [
         ("note.txt", b"fact\n"),

@@ -24,7 +24,11 @@ fn run(args: &[String]) -> prisma_core::Result<()> {
             let path = need(args, "--out")?;
             let password = need(args, "--password")?;
             let kdf = kdf_of(args)?;
-            Container::create_kdf(Path::new(&path), password.as_bytes(), kdf)?;
+            let policy = policy_of(args);
+            if kdf == KDF_TEST_ONLY && !policy.allow_test_kdf {
+                return Err(prisma_core::Error::Unsupported("TEST_ONLY kdf refused"));
+            }
+            Container::create_kdf_policy(Path::new(&path), password.as_bytes(), kdf, policy)?;
             println!("created {path} kdf={kdf}");
         }
         "inspect" => {

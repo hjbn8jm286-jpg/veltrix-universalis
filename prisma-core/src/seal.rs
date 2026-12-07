@@ -163,6 +163,14 @@ pub fn unwrap_key(master: &[u8; 32], partition: &str, nonce: &[u8; NONCE_LEN], w
     Ok(key)
 }
 
+pub fn sign_wrap_key(master: &[u8; 32]) -> Result<[u8; 32]> {
+    expand(master, b"prisma-sign-wrap-v1")
+}
+
+pub fn auth_key(master: &[u8; 32]) -> Result<[u8; 32]> {
+    expand(master, b"prisma-auth-v1")
+}
+
 pub fn mac(master: &[u8; 32], body: &[u8]) -> Result<[u8; 32]> {
     let key = expand(master, b"prisma-mac-v1")?;
     let mut hmac = <HmacSha256 as Mac>::new_from_slice(&key).map_err(|_| Error::Crypto)?;
@@ -171,6 +179,22 @@ pub fn mac(master: &[u8; 32], body: &[u8]) -> Result<[u8; 32]> {
     let mut out = [0u8; 32];
     out.copy_from_slice(&bytes);
     Ok(out)
+}
+
+pub fn mac_key(key: &[u8; 32], body: &[u8]) -> Result<[u8; 32]> {
+    let mut hmac = <HmacSha256 as Mac>::new_from_slice(key).map_err(|_| Error::Crypto)?;
+    hmac.update(body);
+    let bytes = hmac.finalize().into_bytes();
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&bytes);
+    Ok(out)
+}
+
+pub fn check_mac_key(key: &[u8; 32], body: &[u8], tag: &[u8]) -> Result<()> {
+    let mut hmac = <HmacSha256 as Mac>::new_from_slice(key).map_err(|_| Error::Crypto)?;
+    hmac.update(body);
+    hmac.verify_slice(tag).map_err(|_| Error::Integrity)?;
+    Ok(())
 }
 
 pub fn check_mac(master: &[u8; 32], body: &[u8], tag: &[u8]) -> Result<()> {

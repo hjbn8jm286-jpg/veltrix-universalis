@@ -38,15 +38,29 @@ impl VidKey {
         key.verifying_key().to_bytes()
     }
 
+    pub fn from_seed(secret: [u8; 32]) -> Self {
+        Self { secret }
+    }
+
     pub fn sign(
         &self,
+        container: &[u8; 16],
         challenge: &[u8; 16],
-        generation: u64,
+        auth_generation: u64,
         partition: &str,
         action: &str,
         subject: &str,
+        not_after: u64,
     ) -> Result<[u8; 64]> {
-        let message = statement(challenge, generation, partition, action, subject)?;
+        let message = statement(
+            container,
+            challenge,
+            auth_generation,
+            partition,
+            action,
+            subject,
+            not_after,
+        )?;
         let key = SigningKey::from_bytes(&self.secret);
         Ok(key.sign(&message).to_bytes())
     }
@@ -92,19 +106,32 @@ impl VidRegistry {
         grants: &[Grant],
         id: &[u8; 16],
         signature: &[u8; 64],
+        container: &[u8; 16],
         challenge: &[u8; 16],
-        generation: u64,
+        auth_generation: u64,
         partition: &str,
         action: &str,
+        not_after: u64,
         need: u32,
     ) -> Result<()> {
         check_label(partition)?;
         check_label(action)?;
+        if not_after < auth_generation {
+            return Err(Error::Identity);
+        }
         let entry = self.entries.iter().find(|entry| entry.id == *id).ok_or(Error::NotFound)?;
         if entry.revoked {
             return Err(Error::Identity);
         }
-        let message = statement(challenge, generation, partition, action, &entry.subject)?;
+        let message = statement(
+            container,
+            challenge,
+            auth_generation,
+            partition,
+            action,
+            &entry.subject,
+            not_after,
+        )?;
         let key = VerifyingKey::from_bytes(&entry.public_key).map_err(|_| Error::Identity)?;
         let signature = Signature::from_bytes(signature);
         key.verify(&message, &signature).map_err(|_| Error::Identity)?;
@@ -136,20 +163,24 @@ pub fn identity_id(public_key: &[u8; 32]) -> [u8; 16] {
 }
 
 fn statement(
+    container: &[u8; 16],
     challenge: &[u8; 16],
-    generation: u64,
+    auth_generation: u64,
     partition: &str,
     action: &str,
     subject: &str,
+    not_after: u64,
 ) -> Result<Vec<u8>> {
     check_label(partition)?;
     check_label(action)?;
     check_label(subject)?;
     let mut out = Vec::new();
-    out.extend_from_slice(b"VELTRIX-VID-POP-V1");
+    out.extend_from_slice(b"VELTRIX-VID-POP-V2");
     out.extend_from_slice(NATIVE_ADAPTER.as_bytes());
+    out.extend_from_slice(container);
     out.extend_from_slice(challenge);
-    out.extend_from_slice(&generation.to_le_bytes());
+    out.extend_from_slice(&auth_generation.to_le_bytes());
+    out.extend_from_slice(&not_after.to_le_bytes());
     push_label(&mut out, partition);
     push_label(&mut out, action);
     push_label(&mut out, subject);
