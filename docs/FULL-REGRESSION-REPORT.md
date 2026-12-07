@@ -1,6 +1,8 @@
 # 本轮回归与合流门禁
 
-2026-12-07。Persona 0.0.2 在独立环境里跑通四主体闭环。客户机增加 `u_persona` 之后，Horizon 仍是 32/32，Olm 三轮 `olm_recheck_fail=0`，`MEMORIA_OK`，磁盘写满通过，`PERSONA_OK`。内核 EFI `4b90dc93daab2d77a3afd201d2fdfa7a566d04c10309186390a743868ea692dd`。bootfs `cbda96cee19c921d6c87ac28f8cd79d582277e19dff6ef11b5d81a6da64d8ae3`。没有新增系统调用，没有并入 `puritas-maintenance`。
+2026-12-07。Persona 0.0.2 收尾用的候选镜像，EFI `4730b65954877b04448010508c0ff0c8ef4273d7662d15ecedd8e7263513b3f8`，bootfs `9a03862035673aa5f904a3cb0574f44549c4ff5f1ab7a0575a43139a6df6a885`。它由宿主 `060a4c24c58b32f4b9c25c6a6f340b0d212c70e9` 和客户机 `1aa7d5e825bae1edbb4911d8ba499d3fe4d53f4d` 构建。同一张镜像上：`loop_checks` 4/4，`PERSONA_OK`，`MEMORIA_OK`，512 KiB 写满后旧包仍在，Horizon 32/32（`horizon-e2e-20261207-200429.txt`）。Olm 第一次第三轮发现失败，原脚本重跑后 `olm_recheck_fail=0`。这是开发侧记录，不是 VERITAS 的结论。没有新增系统调用，没有并入 `puritas-maintenance`，Phase 3 没有开始。细节见 `PERSONA-FINAL-ACCEPTANCE.md`、`MEMORIA-RECHECK.md`、`DISK-FULL-RECOVERY.md` 和 `VERITAS-HANDOFF.md`。
+
+2026-12-07。Persona 0.0.2 在独立环境里跑通四主体闭环。客户机增加 `u_persona` 之后，Horizon 仍是 32/32，Olm 三轮 `olm_recheck_fail=0`，`MEMORIA_OK`，磁盘写满通过，`PERSONA_OK`。当时的内核 EFI `4b90dc93daab2d77a3afd201d2fdfa7a566d04c10309186390a743868ea692dd`。bootfs `cbda96cee19c921d6c87ac28f8cd79d582277e19dff6ef11b5d81a6da64d8ae3`。没有新增系统调用，没有并入 `puritas-maintenance`。
 
 2026-12-07。安全收敛后的宿主是 `995a8af`，客户机是 `3622355`。没有并入 `puritas-maintenance`。Puritas 头仍是 `3059e68`。没有改 MedCore，没有动 Puritas 探测盘。
 
@@ -45,7 +47,7 @@
 
 对照来自 Kimi 同步进共享记忆的 Prisma 档案正文，记录 `8b5ed8d4d1b95268`，正文 SHA-256 `86e1062c29ab4b8c7e6ac8671e38ae3d863ab7af5cd1387683bc1be2347bbc2a`。这次没有再打开 Notion 链接。档案自己写明它不是已发布规范，也不是对仓库的独立验收。
 
-已对齐的部分：独立 Rust 核心、分区独立数据密钥、Argon2id、XChaCha20-Poly1305、Ed25519、SHA-256、默认拒绝、原子更新、损坏后保留上一代。L3 和 L4 仍返回不支持。Persona、Autonomia 和可组合云盘没有启动。`test-not-vid` 没有被当成 V-ID。
+已对齐的部分：独立 Rust 核心、分区独立数据密钥、Argon2id、XChaCha20-Poly1305、Ed25519、SHA-256、默认拒绝、原子更新、损坏后保留上一代。L3 和 L4 仍返回不支持。写下这一段时，Persona、Autonomia 和可组合云盘都还没有启动。Persona 0.0.2 之后的差距见 `docs/PERSONA-DESIGN-GAP.md` 和 `docs/PERSONA-ADVERSARIAL.md`。`test-not-vid` 没有被当成 V-ID。
 
 档案里的类型码表还包含浮点和十进制，并且编号与现在冻结的 PBE 不同。那张表在档案里标的是候选，不是定稿。实现用的是已经冻结的较小类型集，魔数是 `PRSM`，扩展名是 `.prsm`。档案里的候选魔数当时还没定。CREATE、DELETE、APPROVE 这几项权限没有做。多媒体封装、盲写和文件投影也没有做。
 
@@ -58,8 +60,8 @@
 - Fedora `10.211.55.7`、Ubuntu `192.168.64.3` 和 `10.211.55.5` 的 22 端口本次探测仍关闭。没有启动虚拟机。
 - 本地独立审查见 `docs/SECURITY-REVIEW.md`。它没有放行生产，也不是外部认证机构的审计。
 - `production_clearance=false`。`live_market=0`。
-- Phase 2 没有开始。
+- Phase 2 的 Persona 0.0.2 已在独立树里。Phase 3 没有开始。会议、跨域发现、V-Mail 和 VTX 预算没有做成可调用入口。
 
-Hub 时间点文件 `backup/SHARED-20261206-memoria.md` 的 SHA-256 仍是 `edc8842fcb6e1a0c53ea205ba0f7adce0be8056fd093321d6db01285fdb227cd`。没有覆盖正在使用的 Hub。
+这次没有找到 `backup/SHARED-20261206-memoria.md`，也没有新建或覆盖它。先前记下的 SHA-256 是 `edc8842fcb6e1a0c53ea205ba0f7adce0be8056fd093321d6db01285fdb227cd`。没有覆盖正在使用的 Hub。
 
 这轮可以申请把 `universalis-guest` 放进合流审查。合流本身没有执行。
