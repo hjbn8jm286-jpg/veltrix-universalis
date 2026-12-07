@@ -89,6 +89,8 @@ fn backup_restore_keeps_a_revocation() {
         prisma_core::portable::read_named(&backup, password(), "owner", "public", "note.txt", OpenPolicy::TEST, &auth).unwrap(),
         b"body"
     );
+    fs::remove_file(format!("{}.auth", path.display())).unwrap();
+    assert_eq!(container.save(), Err(Error::Denied));
 }
 
 #[test]
