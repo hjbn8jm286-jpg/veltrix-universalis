@@ -52,7 +52,7 @@
 - `native-vid` 只验证 Ed25519 持有证明。内核身份接口仍是 `sysinfo`。`test-not-vid` 仍是容器适配器。
 - 九个原始链接没有再打开。Prisma 档案用的是已经同步进共享记忆的正文。
 - Fedora `10.211.55.7`、Ubuntu `192.168.64.3` 和 `10.211.55.5` 的 22 端口本次探测仍关闭。没有启动虚拟机。
-- 没有独立安全审计。
+- 本地独立审查见 `docs/SECURITY-REVIEW.md`。它没有放行生产，也不是外部认证机构的审计。
 - `production_clearance=false`。`live_market=0`。
 - Phase 2 没有开始。
 
