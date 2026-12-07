@@ -103,6 +103,7 @@ impl Container {
         let mut secret = [0u8; 32];
         getrandom::getrandom(&mut secret).map_err(|_| Error::Random)?;
         let signing = SigningKey::from_bytes(&secret);
+        seal::wipe(&mut secret);
         let mut partitions = BTreeMap::new();
         for (id, class) in [
             ("public", Class::Public),
@@ -287,11 +288,31 @@ impl Container {
     }
 
     pub fn save_with_budget(&mut self, budget: usize) -> Result<()> {
+        self.require_current_auth()?;
         self.write_file(Some(budget), false)
     }
 
     pub fn save(&mut self) -> Result<()> {
+        self.require_current_auth()?;
         self.write_file(None, false)
+    }
+
+    pub fn read_named(&self, subject: &TestSubject, partition: &str, name: &str) -> Result<Vec<u8>> {
+        self.require_current_auth()?;
+        access::require(&self.grants, &subject.name, partition, access::READ)?;
+        let record = self
+            .partitions
+            .get(partition)
+            .ok_or(Error::NotFound)?
+            .records
+            .iter()
+            .rev()
+            .find(|record| record.name == name)
+            .ok_or(Error::NotFound)?;
+        if object::content_hash(&record.body) != record.content_hash {
+            return Err(Error::Integrity);
+        }
+        Ok(record.body.clone())
     }
 
     pub fn generation(&self) -> u64 {
@@ -395,6 +416,14 @@ impl Container {
                 Ok(_) => {}
                 Err(_) if replace_corrupt => {}
                 Err(err) => return Err(err),
+            }
+        }
+        if self.key_schedule >= 2 {
+            if let Ok(state) = read_auth(&auth_path(&self.path), &self.master, &self.container_id) {
+                if state.generation > self.auth_generation {
+                    return Err(Error::Denied);
+                }
+                apply_revocations(&mut self.grants, &state.revocations);
             }
         }
         self.generation = self.generation.max(1);
@@ -749,7 +778,11 @@ fn unwrap_signing(master: &[u8; 32], value: &Value, key_schedule: u8) -> Result<
     }
     let mut raw = [0u8; 32];
     raw.copy_from_slice(&secret);
-    Ok(SigningKey::from_bytes(&raw))
+    let mut secret = secret;
+    seal::wipe(&mut secret);
+    let key = SigningKey::from_bytes(&raw);
+    seal::wipe(&mut raw);
+    Ok(key)
 }
 
 struct ParsedPart {

@@ -75,14 +75,15 @@ fn run(args: &[String]) -> prisma_core::Result<()> {
             println!("exported {output} bytes={}", bytes.len());
         }
         "read-name" => {
-            let bytes = fs::read(need(args, "--container")?).map_err(|e| prisma_core::Error::Io(e.to_string()))?;
-            let body = prisma_core::portable::read_named(
-                &bytes,
+            let container = Container::open_policy(
+                Path::new(&need(args, "--container")?),
                 need(args, "--password")?.as_bytes(),
-                &subject_of(args).name,
+                policy_of(args),
+            )?;
+            let body = container.read_named(
+                &subject_of(args),
                 &need(args, "--partition")?,
                 &need(args, "--name")?,
-                policy_of(args),
             )?;
             let output = need(args, "--output")?;
             fs::write(&output, &body).map_err(|e| prisma_core::Error::Io(e.to_string()))?;

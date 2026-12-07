@@ -67,6 +67,14 @@ fn backup_restore_keeps_a_revocation() {
         Err(Error::Denied)
     );
     assert_eq!(opened.read(&owner(), "public", id).unwrap(), b"body");
+    let mut reopened = Container::open_policy(&path, password(), OpenPolicy::TEST).unwrap();
+    reopened.save().unwrap();
+    let saved = Container::open_policy(&path, password(), OpenPolicy::TEST).unwrap();
+    assert_eq!(
+        saved.read(&TestSubject::new("reader"), "public", id),
+        Err(Error::Denied)
+    );
+    assert_eq!(saved.read_named(&TestSubject::new("reader"), "public", "note.txt"), Err(Error::Denied));
 }
 
 #[test]
