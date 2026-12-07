@@ -1,5 +1,7 @@
 # 本轮回归与合流门禁
 
+2026-12-07。Persona 0.0.2 在独立环境里跑通四主体闭环。客户机增加 `u_persona` 之后，Horizon 仍是 32/32，Olm 三轮 `olm_recheck_fail=0`，`MEMORIA_OK`，磁盘写满通过，`PERSONA_OK`。内核 EFI `4b90dc93daab2d77a3afd201d2fdfa7a566d04c10309186390a743868ea692dd`。bootfs `cbda96cee19c921d6c87ac28f8cd79d582277e19dff6ef11b5d81a6da64d8ae3`。没有新增系统调用，没有并入 `puritas-maintenance`。
+
 2026-12-07。安全收敛后的宿主是 `995a8af`，客户机是 `3622355`。没有并入 `puritas-maintenance`。Puritas 头仍是 `3059e68`。没有改 MedCore，没有动 Puritas 探测盘。
 
 收敛镜像上的回归：Horizon 32/32，Olm 三轮 `olm_recheck_fail=0`，`MEMORIA_OK`（含 `[vid] pop-ok` 和 KDF 2 双向解锁），512 KiB 写满后旧包仍在。内核 EFI `9348fe62c71e3ab162629e56f8e79ab50296d4756c5d40b71069664e8cbd5634`。bootfs `41e8c3ce62778a4222c952e90c30b046ec8be9e8caaaac9385dd01fa92725cd8`。宿主随后只收紧了见证检查，没有改客户机镜像。

@@ -1,0 +1,12 @@
+[package]
+name = "persona-core"
+version = "0.0.2"
+edition = "2021"
+description = "Persona 0.0.2 unified entity runtime. Not a kernel identity service."
+license = "MIT OR Apache-2.0"
+publish = false
+
+[dependencies]
+ed25519-dalek = { version = "2", default-features = false, features = ["alloc", "zeroize"] }
+prisma-core = { path = "../prisma-core", default-features = false }
+sha2 = { version = "0.10", default-features = false }

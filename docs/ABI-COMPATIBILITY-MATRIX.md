@@ -19,4 +19,4 @@
 | Prisma | 独立仓库 `prisma-core` 0.0.1 | 宿主库和 `prisma` 命令 | 测试身份 `test-not-vid`。未进内核 ABI | `cargo test` |
 | 匿名映射 | `SYS_ANON_MAP=74`，`SYS_ANON_UNMAP=75` | 只在 `universalis-guest` | 窗口 `0x10000000..0x18000000`，用户读写、不可执行，单次最多 32 MiB | `u_memoria` |
 
-74 和 75 是新编号。Puritas、Sovereignty 和 Horizon-Continue 的系统调用表停在 73 或 72，没有占用这两个号。已有的 1 到 73 没有改号。
+74 和 75 是新编号。Puritas、Sovereignty 和 Horizon-Continue 的系统调用表停在 73 或 72，没有占用这两个号。已有的 1 到 73 没有改号。Persona 0.0.2 没有再增加系统调用。`u_persona` 只在被启动时运行，不进入启动服务表。
