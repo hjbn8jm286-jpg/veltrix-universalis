@@ -1,6 +1,8 @@
 # 本轮回归与合流门禁
 
-2026-12-07。客户机 `de12e5e`，宿主文档在本提交。没有并入 `puritas-maintenance`。Puritas 头仍是 `3059e68`。没有改 MedCore，没有动 Puritas 探测盘。
+2026-12-07。安全收敛后的宿主是 `995a8af`，客户机是 `3622355`。没有并入 `puritas-maintenance`。Puritas 头仍是 `3059e68`。没有改 MedCore，没有动 Puritas 探测盘。
+
+收敛镜像上的回归：Horizon 32/32，Olm 三轮 `olm_recheck_fail=0`，`MEMORIA_OK`（含 `[vid] pop-ok` 和 KDF 2 双向解锁），512 KiB 写满后旧包仍在。内核 EFI `9348fe62c71e3ab162629e56f8e79ab50296d4756c5d40b71069664e8cbd5634`。bootfs `41e8c3ce62778a4222c952e90c30b046ec8be9e8caaaac9385dd01fa92725cd8`。宿主随后只收紧了见证检查，没有改客户机镜像。
 
 ## 门禁
 
