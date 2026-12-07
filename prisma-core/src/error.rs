@@ -52,7 +52,7 @@ impl fmt::Display for Error {
             Error::DiskFull => write!(f, "write budget exhausted"),
             Error::Io(msg) => write!(f, "io: {msg}"),
             Error::Random => write!(f, "random source failed"),
-            Error::Identity => write!(f, "test identity adapter rejected the subject"),
+            Error::Identity => write!(f, "identity proof rejected"),
         }
     }
 }
