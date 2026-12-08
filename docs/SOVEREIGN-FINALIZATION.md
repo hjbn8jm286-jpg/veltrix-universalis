@@ -50,7 +50,7 @@
 freeze_commit=57c5aa979d755a3119dc63cbc8a5bdafae018a78
 freeze_short=57c5aa9
 retest_attributed_to=57c5aa9
-evidence_commit=<FILLED_AFTER_EVIDENCE_COMMIT>
+evidence_commit=8b1f049e8282c84a4708c9b56cc3cec5b55f8149
 prior_candidate=aaf7cfa
 FINAL_REGRESS_OK=reports/final-regress-20261208-164912
 ```
