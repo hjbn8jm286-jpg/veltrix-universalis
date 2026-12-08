@@ -1,0 +1,68 @@
+   Compiling prisma-core v0.1.0 (/Users/dangzihao/Veltrix-Prisma/prisma-core)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.38s
+     Running tests/aeternitas_authforward.rs (target/debug/build/prisma-core/23c00462b4e9dd1e/out/aeternitas_authforward-23c00462b4e9dd1e)
+
+running 6 tests
+test af04_auth_generation_stays_current ... ok
+test af01_owner_recovers_old_content_under_current_auth ... ok
+test af03_old_grant_does_not_revive_via_content_only ... ok
+test af06_authforward_does_not_bypass_required_hwm ... ok
+test af05_partition_rights_do_not_expand ... ok
+test af02_revocation_survives_content_rollback ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.51s
+
+     Running tests/aeternitas_cas_api.rs (target/debug/build/prisma-core/e690a34fc5cc216c/out/aeternitas_cas_api-e690a34fc5cc216c)
+
+running 4 tests
+test cas_denies_reader_without_grant ... ok
+test cas_tampered_block_fails ... ok
+test container_import_cas_round_trip_and_range ... ok
+test cas_32mib_logical_object_bounded_chunks ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 16.07s
+
+     Running tests/aeternitas_rollback_matrix.rs (target/debug/build/prisma-core/220479eddd516a64/out/aeternitas_rollback_matrix-220479eddd516a64)
+
+running 15 tests
+test m08_delete_hwm_optional_still_opens ... ok
+test m09_corrupt_hwm_denies ... ok
+test m04_paired_prsm_auth_with_hwm_denied ... ok
+test m01_rollback_prsm_only_stale_auth_path ... ok
+test m05_prsm_and_hwm_old_auth_new ... ok
+test m02_rollback_auth_only ... ok
+test m07_triple_rollback_without_hwm_limit ... ok
+test m08b_delete_hwm_required_denies ... ok
+test m03_rollback_hwm_only_keeps_open_if_pair_ok ... ok
+test m10_foreign_hwm_rejected ... ok
+test m11_restore_pre_revoke_bak_keeps_revocation ... ok
+test m12_restore_pre_key_rotate_shape_keeps_current_auth ... ok
+test m15_resave_after_triple_rollback_limit ... ok
+test m14_append_after_authforward_open ... ok
+test m13_regrant_after_rollback_pair ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.29s
+
+     Running tests/custodia.rs (target/debug/build/prisma-core/12a53638a9d5d6fd/out/custodia-12a53638a9d5d6fd)
+
+running 6 tests
+test default_create_refuses_test_only_kdf ... ok
+test new_containers_use_a_separate_signing_wrap ... ok
+test tampered_generation_is_not_written_over ... ok
+test proof_is_bound_to_the_open_container ... ok
+test missing_auth_state_denies_current_access ... ok
+test backup_restore_keeps_a_revocation ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.22s
+
+     Running tests/maxima_pair_seal.rs (target/debug/build/prisma-core/c8a12ba0efc9bd5f/out/maxima_pair_seal-c8a12ba0efc9bd5f)
+
+running 5 tests
+test paired_rollback_without_hwm_still_opens_document_limit ... ok
+test asymmetric_auth_rollback_is_rejected ... ok
+test paired_rollback_denied_with_retained_hwm ... ok
+test grant_still_works_under_pair_seal ... ok
+test asymmetric_container_rollback_with_newer_auth_is_auth_forward ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+

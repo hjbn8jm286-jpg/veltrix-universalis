@@ -18,8 +18,10 @@ use crate::error::{Error, Result};
 use crate::object;
 use crate::pbe;
 
-pub const STAGE: &str = "MAXIMA-CAS";
+pub const STAGE: &str = "AETERNITAS-CAS";
 pub const STAGE_VERSION: &str = "0.1.0-candidate";
+pub const KIND_CAS: &str = "cas.external";
+pub const TYPE_CAS: &str = "file.cas";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CasManifest {
@@ -238,4 +240,128 @@ pub fn corrupt_hash(hash: &[u8; 32]) -> [u8; 32] {
 
 pub fn digest_label(payload: &[u8]) -> [u8; 32] {
     Sha256::digest(payload).into()
+}
+
+/// Authenticated CAS manifest stored inside the container record body.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SealedCasManifest {
+    pub chunk_size: u32,
+    pub total_len: u64,
+    pub content_hash: [u8; 32],
+    pub sealed_chunk_hashes: Vec<[u8; 32]>,
+    pub aead: String,
+}
+
+impl SealedCasManifest {
+    pub fn encode(&self) -> Result<Vec<u8>> {
+        use crate::pbe::{self, Value};
+        let mut hashes = Vec::new();
+        for h in &self.sealed_chunk_hashes {
+            hashes.push(Value::Bytes(h.to_vec()));
+        }
+        let value = pbe::map(vec![
+            ("aead", Value::Text(self.aead.clone())),
+            ("chunk_size", Value::Uint(u64::from(self.chunk_size))),
+            ("content_hash", Value::Bytes(self.content_hash.to_vec())),
+            ("sealed_chunk_hashes", Value::Array(hashes)),
+            ("total_len", Value::Uint(self.total_len)),
+            ("v", Value::Uint(1)),
+        ])?;
+        pbe::encode(&value)
+    }
+
+    pub fn decode(bytes: &[u8]) -> Result<Self> {
+        use crate::pbe::{self, Value};
+        let value = pbe::decode_exact(bytes)?;
+        let Value::Map(entries) = value else {
+            return Err(Error::BadLength);
+        };
+        let get = |key: &str| entries.iter().find(|(k, _)| k == key).map(|(_, v)| v);
+        match get("v") {
+            Some(Value::Uint(1)) => {}
+            _ => return Err(Error::Unsupported("cas manifest version")),
+        }
+        let chunk_size = match get("chunk_size") {
+            Some(Value::Uint(n)) if *n <= u64::from(u32::MAX) => *n as u32,
+            _ => return Err(Error::BadLength),
+        };
+        let total_len = match get("total_len") {
+            Some(Value::Uint(n)) => *n,
+            _ => return Err(Error::BadLength),
+        };
+        let content_hash = match get("content_hash") {
+            Some(Value::Bytes(b)) if b.len() == 32 => {
+                let mut h = [0u8; 32];
+                h.copy_from_slice(b);
+                h
+            }
+            _ => return Err(Error::BadLength),
+        };
+        let aead = match get("aead") {
+            Some(Value::Text(t)) => t.clone(),
+            _ => return Err(Error::BadLength),
+        };
+        let sealed_chunk_hashes = match get("sealed_chunk_hashes") {
+            Some(Value::Array(items)) => {
+                let mut out = Vec::new();
+                for item in items {
+                    let Value::Bytes(b) = item else {
+                        return Err(Error::BadLength);
+                    };
+                    if b.len() != 32 {
+                        return Err(Error::BadLength);
+                    }
+                    let mut h = [0u8; 32];
+                    h.copy_from_slice(b);
+                    out.push(h);
+                }
+                out
+            }
+            _ => return Err(Error::BadLength),
+        };
+        Ok(Self {
+            chunk_size,
+            total_len,
+            content_hash,
+            sealed_chunk_hashes,
+            aead,
+        })
+    }
+}
+
+/// Seal one plaintext chunk: returns (cas_hash, sealed_bytes=nonce||ciphertext).
+pub fn seal_cas_chunk(
+    key: &[u8; 32],
+    partition: &str,
+    plain: &[u8],
+) -> Result<([u8; 32], Vec<u8>)> {
+    let nonce = crate::seal::random::<{ crate::seal::NONCE_LEN }>()?;
+    let mut aad = Vec::from(&b"prisma-cas-chunk-v1:"[..]);
+    aad.extend_from_slice(partition.as_bytes());
+    let ct = crate::seal::seal(key, &nonce, &aad, plain)?;
+    let mut sealed = Vec::with_capacity(nonce.len() + ct.len());
+    sealed.extend_from_slice(&nonce);
+    sealed.extend_from_slice(&ct);
+    let hash = object::content_hash(&sealed);
+    Ok((hash, sealed))
+}
+
+pub fn open_cas_chunk(
+    key: &[u8; 32],
+    partition: &str,
+    expected_hash: &[u8; 32],
+    sealed: &[u8],
+) -> Result<Vec<u8>> {
+    if object::content_hash(sealed) != *expected_hash {
+        return Err(Error::Integrity);
+    }
+    if sealed.len() < crate::seal::NONCE_LEN {
+        return Err(Error::Truncated);
+    }
+    let (nonce, ct) = sealed.split_at(crate::seal::NONCE_LEN);
+    let mut nonce_arr = [0u8; crate::seal::NONCE_LEN];
+    nonce_arr.copy_from_slice(nonce);
+    let mut aad = Vec::from(&b"prisma-cas-chunk-v1:"[..]);
+    aad.extend_from_slice(partition.as_bytes());
+    crate::seal::open(key, &nonce_arr, &aad, ct)
 }

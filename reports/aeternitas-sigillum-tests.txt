@@ -1,0 +1,36 @@
+   Compiling prisma-core v0.1.0 (/Users/dangzihao/Veltrix-Prisma/prisma-core)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.24s
+     Running tests/aeternitas_cas_integrity.rs (target/debug/build/prisma-core/35e0de1dc51a3dda/out/aeternitas_cas_integrity-35e0de1dc51a3dda)
+
+running 12 tests
+test i07_duplicate_chunk_ref_detected_via_length_or_hash ... ok
+test i03_manifest_tamper_fails_open_or_read ... ok
+test i06_chunk_order_swap_fails_logical_hash ... ok
+test i10_old_chunk_replay_without_manifest_update_ignored ... ok
+test i11_logical_length_mismatch_fails ... ok
+test i05_missing_chunk_fails_read ... ok
+test i04_chunk_content_tamper_fails_read ... ok
+test i08_cross_object_chunk_swap_fails ... ok
+test i12_invalid_manifest_reference_fails ... ok
+test i09_cross_partition_chunk_fails_aad ... ok
+test i01_cas_reopen_ok ... ok
+test i02_chunked_reopen_ok ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+
+     Running tests/aeternitas_sigillum_security.rs (target/debug/build/prisma-core/664f32013003afe4/out/aeternitas_sigillum_security-664f32013003afe4)
+
+running 10 tests
+test cas_chunks_without_manifest_commit_do_not_appear_as_objects ... ok
+test require_hwm_corrupt_denies ... ok
+test require_hwm_persisted_flag_not_caller_opt_in ... ok
+test require_hwm_missing_denies ... ok
+test stream_requires_partition_read ... ok
+test stream_denied_after_revoke_on_reopen ... ok
+test old_container_cannot_overwrite_new_auth_witness ... ok
+test regrant_only_by_holder_with_grant_right ... ok
+test require_hwm_foreign_denies ... ok
+test stale_auth_cannot_clear_tombstones ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+

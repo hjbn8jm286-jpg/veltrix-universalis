@@ -16,6 +16,7 @@ use sha2::{Digest, Sha256};
 use crate::access::{self, Grant, ADMIN, OWNER_RIGHTS, READ};
 use crate::blind::{self, BlindLogEntry, BlindReceipt};
 use crate::chunk::{self, ChunkManifest, KIND_CHUNKED, TYPE_CHUNKED};
+use crate::chunk_store::ChunkStore;
 use crate::corpus;
 use crate::error::{Error, Result};
 use crate::identity::{TestSubject, ADAPTER};
@@ -65,6 +66,8 @@ pub struct Container {
     adapter: String,
     proposals: Vec<Proposal>,
     blind_log: Vec<BlindLogEntry>,
+    /// AETERNITAS: when true, missing/corrupt `.hwm` denies open (no silent downgrade).
+    require_highwater: bool,
 }
 
 impl Drop for Container {
@@ -161,6 +164,7 @@ impl Container {
             adapter: ADAPTER.into(),
             proposals: Vec::new(),
             blind_log: Vec::new(),
+            require_highwater: false,
         };
         container.generation = 1;
         container.write_file(None, false)?;
@@ -276,7 +280,11 @@ impl Container {
         self.require_current_auth()?;
         access::require(&self.grants, &subject.name, partition, access::READ)?;
         let record = self.latest(partition, id)?;
-        materialize_payload(&record)
+        if record.kind == crate::chunk_store::KIND_CAS {
+            self.materialize_cas(partition, &record)
+        } else {
+            materialize_payload(&record)
+        }
     }
 
     /// Random chunk read for `kind=chunked` objects. Rejects raw objects.
@@ -570,6 +578,13 @@ impl Container {
         }
         self.require_current_auth()?;
         access::grant_to(&mut self.grants, &grantor.name, subject, partition, rights)?;
+        // Fresh grant supersedes overlapping revocation tombstones (re-authorization).
+        for rev in &mut self.revocations {
+            if rev.subject == subject && rev.partition == partition {
+                rev.rights &= !rights;
+            }
+        }
+        self.revocations.retain(|rev| rev.rights != 0);
         self.auth_generation = self.auth_generation.saturating_add(1);
         self.write_file(None, false)
     }
@@ -614,7 +629,11 @@ impl Container {
             .rev()
             .find(|record| record.name == name)
             .ok_or(Error::NotFound)?;
-        materialize_payload(record)
+        if record.kind == crate::chunk_store::KIND_CAS {
+            self.materialize_cas(partition, record)
+        } else {
+            materialize_payload(record)
+        }
     }
 
     pub fn generation(&self) -> u64 {
@@ -627,6 +646,91 @@ impl Container {
 
     pub fn auth_generation(&self) -> u64 {
         self.auth_generation
+    }
+
+    pub fn require_highwater(&self) -> bool {
+        self.require_highwater
+    }
+
+    /// AETERNITAS: pin HighWater as mandatory for this container (persisted on save).
+    pub fn enable_require_highwater(&mut self) -> Result<()> {
+        self.require_current_auth()?;
+        self.require_highwater = true;
+        self.write_file(None, false)
+    }
+
+    /// Import a large object via external CAS (AETERNITAS Container API).
+    /// Chunks are AEAD-sealed before landing in the sidecar store; the container
+    /// record holds only an authenticated manifest (`kind=cas.external`).
+    pub fn import_cas(
+        &mut self,
+        subject: &TestSubject,
+        partition: &str,
+        name: &str,
+        bytes: &[u8],
+        chunk_size: usize,
+    ) -> Result<[u8; 16]> {
+        self.require_current_auth()?;
+        access::require(&self.grants, &subject.name, partition, access::WRITE)?;
+        let id = self.put_cas(partition, None, name, bytes, chunk_size)?;
+        self.write_file(None, false)?;
+        Ok(id)
+    }
+
+    /// Stream a byte range from a CAS object without assembling the full payload.
+    pub fn read_cas_range(
+        &self,
+        subject: &TestSubject,
+        partition: &str,
+        id: [u8; 16],
+        offset: u64,
+        len: usize,
+    ) -> Result<Vec<u8>> {
+        self.require_current_auth()?;
+        access::require(&self.grants, &subject.name, partition, access::READ)?;
+        let record = self.latest(partition, id)?;
+        if record.kind != crate::chunk_store::KIND_CAS {
+            return Err(Error::Unsupported("not a cas.external object"));
+        }
+        let manifest = crate::chunk_store::SealedCasManifest::decode(&record.body)?;
+        if manifest.content_hash != record.content_hash {
+            return Err(Error::Integrity);
+        }
+        if offset > manifest.total_len {
+            return Err(Error::BadLength);
+        }
+        let end = core::cmp::min(offset.saturating_add(len as u64), manifest.total_len);
+        let need = (end - offset) as usize;
+        let mut out = Vec::with_capacity(need);
+        let mut cursor = 0u64;
+        let store = crate::chunk_store::dir::DirChunkStore::open(
+            crate::chunk_store::dir::cas_root_for_container(&self.path),
+        )?;
+        let key = self.cas_seal_key(partition)?;
+        for sealed_hash in &manifest.sealed_chunk_hashes {
+            let sealed = store.get(sealed_hash)?;
+            let plain = crate::chunk_store::open_cas_chunk(&key, partition, sealed_hash, &sealed)?;
+            let chunk_start = cursor;
+            let chunk_end = cursor + plain.len() as u64;
+            if chunk_end <= offset {
+                cursor = chunk_end;
+                continue;
+            }
+            if chunk_start >= end {
+                break;
+            }
+            let local_from = offset.saturating_sub(chunk_start) as usize;
+            let local_to = core::cmp::min(plain.len(), (end - chunk_start) as usize);
+            out.extend_from_slice(&plain[local_from..local_to]);
+            cursor = chunk_end;
+            if out.len() >= need {
+                break;
+            }
+        }
+        if out.len() != need {
+            return Err(Error::Integrity);
+        }
+        Ok(out)
     }
 
     pub fn read_vid(
@@ -709,6 +813,104 @@ impl Container {
         Ok(id)
     }
 
+    fn put_cas(
+        &mut self,
+        partition: &str,
+        existing: Option<[u8; 16]>,
+        name: &str,
+        bytes: &[u8],
+        chunk_size: usize,
+    ) -> Result<[u8; 16]> {
+        if bytes.is_empty() {
+            return Err(Error::BadLength);
+        }
+        if name.is_empty() || name.len() > 256 || name.contains('\0') {
+            return Err(Error::BadLength);
+        }
+        // Zone-style names may contain a single path prefix; reject `..` traversal.
+        if name.contains("..") {
+            return Err(Error::BadLength);
+        }
+        let _part = self.partitions.get(partition).ok_or(Error::NotFound)?;
+        let (id, parent, n) = if let Some(id) = existing {
+            let part = self.partitions.get(partition).ok_or(Error::NotFound)?;
+            let previous = latest_in(&part.records, id).ok_or(Error::NotFound)?.clone();
+            let n = part.records.iter().filter(|r| r.id == id).count() as u64;
+            (id, Some(previous.revision), n)
+        } else {
+            (object::random_id()?, None, 0)
+        };
+        let hash = object::content_hash(bytes);
+        let revision = object::revision_id(&id, parent.as_ref(), &hash, n);
+        let key = self.cas_seal_key(partition)?;
+        let (plan, chunks) = crate::chunk_store::CasManifest::plan(bytes, chunk_size)?;
+        let mut store = crate::chunk_store::dir::DirChunkStore::open(
+            crate::chunk_store::dir::cas_root_for_container(&self.path),
+        )?;
+        let mut sealed_hashes = Vec::new();
+        for chunk in &chunks {
+            let (sealed_hash, sealed) = crate::chunk_store::seal_cas_chunk(&key, partition, chunk)?;
+            store.put(&sealed_hash, &sealed)?;
+            sealed_hashes.push(sealed_hash);
+        }
+        let manifest = crate::chunk_store::SealedCasManifest {
+            chunk_size: plan.chunk_size,
+            total_len: plan.total_len,
+            content_hash: hash,
+            sealed_chunk_hashes: sealed_hashes,
+            aead: String::from("xchacha20poly1305"),
+        };
+        let body = manifest.encode()?;
+        if body.len() > pbe::MAX_BYTES {
+            return Err(Error::TooLarge);
+        }
+        let part = self.partitions.get_mut(partition).ok_or(Error::NotFound)?;
+        part.records.push(Record {
+            id,
+            revision,
+            parent,
+            object_type: crate::chunk_store::TYPE_CAS.into(),
+            content_hash: hash,
+            name: name.into(),
+            kind: crate::chunk_store::KIND_CAS.into(),
+            body,
+        });
+        Ok(id)
+    }
+
+    fn cas_seal_key(&self, partition: &str) -> Result<[u8; 32]> {
+        if let Some(part) = self.partitions.get(partition) {
+            if let Some(key) = part.data_key {
+                return Ok(key);
+            }
+        }
+        seal::cas_key(&self.master, partition)
+    }
+
+    fn materialize_cas(&self, partition: &str, record: &Record) -> Result<Vec<u8>> {
+        let manifest = crate::chunk_store::SealedCasManifest::decode(&record.body)?;
+        if manifest.content_hash != record.content_hash {
+            return Err(Error::Integrity);
+        }
+        let store = crate::chunk_store::dir::DirChunkStore::open(
+            crate::chunk_store::dir::cas_root_for_container(&self.path),
+        )?;
+        let key = self.cas_seal_key(partition)?;
+        let mut out = Vec::with_capacity(manifest.total_len as usize);
+        for sealed_hash in &manifest.sealed_chunk_hashes {
+            let sealed = store.get(sealed_hash)?;
+            let plain = crate::chunk_store::open_cas_chunk(&key, partition, sealed_hash, &sealed)?;
+            out.extend_from_slice(&plain);
+        }
+        if object::content_hash(&out) != record.content_hash
+            || object::content_hash(&out) != manifest.content_hash
+            || out.len() as u64 != manifest.total_len
+        {
+            return Err(Error::Integrity);
+        }
+        Ok(out)
+    }
+
     fn latest(&self, partition: &str, id: [u8; 16]) -> Result<Record> {
         let part = self.partitions.get(partition).ok_or(Error::NotFound)?;
         latest_in(&part.records, id).cloned().ok_or(Error::NotFound)
@@ -736,7 +938,13 @@ impl Container {
         if self.key_schedule >= 2 && (self.path.exists() || auth_file.exists()) {
             match read_auth(&auth_file, &self.master, &self.container_id) {
                 Ok(state) if state.generation > self.auth_generation => return Err(Error::Denied),
-                Ok(state) => apply_revocations(&mut self.grants, &state.revocations),
+                Ok(state) if state.generation == self.auth_generation => {
+                    // Same auth gen: merge disk revocations (concurrent writers).
+                    apply_revocations(&mut self.grants, &state.revocations);
+                }
+                Ok(_) => {
+                    // Local auth_generation is ahead (pending grant/revoke); keep in-memory grants.
+                }
                 Err(_) => return Err(Error::Denied),
             }
         }
@@ -828,6 +1036,7 @@ impl Container {
             ("key_schedule", Value::Uint(u64::from(self.key_schedule))),
             ("partitions", Value::Array(parts)),
             ("proposals", Value::Array(proposals)),
+            ("require_highwater", Value::Bool(self.require_highwater)),
             ("revocations", Value::Array(revocations)),
             ("sign_nonce", Value::Bytes(sign_nonce.to_vec())),
             ("sign_pub", Value::Bytes(self.signing.verifying_key().to_bytes().to_vec())),
@@ -939,6 +1148,10 @@ impl Container {
                         crate::witness::PairCheck::StaleAuth => return Err(Error::Integrity),
                     };
                     let hwm_file = hwm_path(path);
+                    let require_hw = match optional_field(&value, "require_highwater") {
+                        Some(Value::Bool(v)) => *v,
+                        _ => false,
+                    };
                     if hwm_file.exists() {
                         let hwm_bytes = fs::read(&hwm_file).map_err(|e| Error::Io(e.to_string()))?;
                         let mark = crate::highwater::HighWater::decode(
@@ -954,6 +1167,8 @@ impl Container {
                         ) {
                             return Err(Error::Denied);
                         }
+                    } else if require_hw {
+                        return Err(Error::Denied);
                     }
                     let mut merged = revocations;
                     merged.extend(state.revocations);
@@ -991,6 +1206,11 @@ impl Container {
         }
         let _ = mac_ok_prefix;
         verify_signature(kdf_id, &salt, body, &bytes, &signing.verifying_key())?;
+        let require_highwater = match optional_field(&value, "require_highwater") {
+            Some(Value::Bool(v)) => *v,
+            None => false,
+            Some(_) => return Err(Error::BadLength),
+        };
         Ok(Self {
             path: path.to_path_buf(),
             master,
@@ -1009,6 +1229,7 @@ impl Container {
             adapter,
             proposals,
             blind_log,
+            require_highwater,
         })
     }
 }
@@ -1236,7 +1457,18 @@ fn decode_records(bytes: &[u8]) -> Result<Vec<Record>> {
     let mut records = Vec::new();
     for item in &items {
         let record = Record::from_value(item)?;
-        if object::content_hash(&record.body) != record.content_hash {
+        // Raw: content_hash covers body bytes.
+        // Chunked / CAS: content_hash covers logical payload; body is a Manifest.
+        // Still require Manifest parseability (+ CAS hash self-bind) so skipping the
+        // raw body-hash check does not skip Manifest structural integrity.
+        if record.kind == crate::chunk_store::KIND_CAS {
+            let manifest = crate::chunk_store::SealedCasManifest::decode(&record.body)?;
+            if manifest.content_hash != record.content_hash {
+                return Err(Error::Integrity);
+            }
+        } else if record.kind == KIND_CHUNKED {
+            let _ = chunk::ChunkManifest::decode(&record.body)?;
+        } else if object::content_hash(&record.body) != record.content_hash {
             return Err(Error::Integrity);
         }
         records.push(record);

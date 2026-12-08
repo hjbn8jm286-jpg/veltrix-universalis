@@ -171,6 +171,13 @@ pub fn auth_key(master: &[u8; 32]) -> Result<[u8; 32]> {
     expand(master, b"prisma-auth-v1")
 }
 
+/// Per-partition CAS sealing key (AETERNITAS). Separate purpose from auth/mac/sign.
+pub fn cas_key(master: &[u8; 32], partition: &str) -> Result<[u8; 32]> {
+    let mut info = Vec::from(&b"prisma-cas-v1:"[..]);
+    info.extend_from_slice(partition.as_bytes());
+    expand(master, &info)
+}
+
 pub fn mac(master: &[u8; 32], body: &[u8]) -> Result<[u8; 32]> {
     let key = expand(master, b"prisma-mac-v1")?;
     let mut hmac = <HmacSha256 as Mac>::new_from_slice(&key).map_err(|_| Error::Crypto)?;

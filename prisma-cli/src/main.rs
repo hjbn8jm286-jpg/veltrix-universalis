@@ -161,6 +161,82 @@ fn run(args: &[String]) -> prisma_core::Result<()> {
                 println!("{part}={}", container.role_on(&subject, part));
             }
         }
+        "ls" => {
+            let container = Container::open_policy(
+                Path::new(&need(args, "--container")?),
+                need(args, "--password")?.as_bytes(),
+                policy_of(args),
+            )?;
+            let subject = subject_of(args);
+            let partition = need(args, "--partition")?;
+            for entry in container.object_index(&subject, &partition)? {
+                println!(
+                    "{} kind={} name={} rev={}",
+                    hex(&entry.object_id),
+                    entry.kind,
+                    entry.name,
+                    hex32(&entry.revision_id)
+                );
+            }
+        }
+        "revoke" => {
+            let mut container = open_mut(args)?;
+            let rights = parse_rights(&need(args, "--rights")?)?;
+            container.revoke(
+                &owner(),
+                &need(args, "--subject")?,
+                &need(args, "--partition")?,
+                rights,
+            )?;
+            println!("revoked");
+        }
+        "require-hwm" => {
+            let mut container = open_mut(args)?;
+            container.enable_require_highwater()?;
+            println!("require_highwater=true");
+        }
+        "import-cas" => {
+            let mut container = open_mut(args)?;
+            let partition = need(args, "--partition")?;
+            let input = need(args, "--input")?;
+            let bytes = fs::read(&input).map_err(|e| prisma_core::Error::Io(e.to_string()))?;
+            let name = Path::new(&input)
+                .file_name()
+                .and_then(|s| s.to_str())
+                .ok_or(prisma_core::Error::BadLength)?;
+            let chunk = flag(args, "--chunk")
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(prisma_core::chunk::DEFAULT_CHUNK_SIZE);
+            let id = container.import_cas(&owner(), &partition, name, &bytes, chunk)?;
+            println!("imported_cas {}", hex(&id));
+        }
+        "stream" => {
+            let container = Container::open_policy(
+                Path::new(&need(args, "--container")?),
+                need(args, "--password")?.as_bytes(),
+                policy_of(args),
+            )?;
+            let id = parse_hex16(&need(args, "--id")?)?;
+            let offset: u64 = flag(args, "--offset")
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(0);
+            let len: usize = flag(args, "--len")
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(65536);
+            let bytes = container.read_cas_range(
+                &subject_of(args),
+                &need(args, "--partition")?,
+                id,
+                offset,
+                len,
+            )?;
+            if let Some(output) = flag(args, "--output") {
+                fs::write(&output, &bytes).map_err(|e| prisma_core::Error::Io(e.to_string()))?;
+                println!("streamed {output} bytes={}", bytes.len());
+            } else {
+                println!("bytes={}", bytes.len());
+            }
+        }
         "project" => {
             let container = Container::open_policy(
                 Path::new(&need(args, "--container")?),
@@ -241,7 +317,7 @@ fn run(args: &[String]) -> prisma_core::Result<()> {
         }
         _ => {
             eprintln!(
-                "usage: prisma create|inspect|verify|import|export|partition|grant|read|append|update|recover|stage|roles|project|blind-append|propose|transfer-manifest"
+                "usage: prisma create|inspect|verify|import|import-cas|export|ls|stream|partition|grant|revoke|require-hwm|read|append|update|recover|stage|roles|project|blind-append|propose|transfer-manifest"
             );
             return Err(prisma_core::Error::Unsupported("command"));
         }
