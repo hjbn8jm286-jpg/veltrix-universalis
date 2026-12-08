@@ -10,14 +10,15 @@ use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use sha2::{Digest, Sha256};
 
 use crate::access::{self, Grant, ADMIN};
+use crate::corpus;
 use crate::error::{Error, Result};
 use crate::identity::ADAPTER;
 use crate::object::{self, Record};
 use crate::pbe::{self, Value};
 use crate::seal::{self, Class, NONCE_LEN};
 
-const MAGIC: &[u8; 4] = b"PRSM";
-const VERSION: u16 = 1;
+const MAGIC: &[u8; 4] = corpus::MAGIC;
+const VERSION: u16 = corpus::WIRE_VERSION;
 
 pub struct Input<'a> {
     pub partition: &'a str,

@@ -8,6 +8,15 @@ pub const APPEND: u32 = 2;
 pub const WRITE: u32 = 4;
 pub const GRANT: u32 = 8;
 pub const ADMIN: u32 = 16;
+/// Create a new object in a partition. Distinct from WRITE on an existing id.
+pub const CREATE: u32 = 32;
+/// Delete / tombstone an object. Not implied by WRITE alone.
+pub const DELETE: u32 = 64;
+/// Revoke grants. Distinct from GRANT (which adds rights).
+pub const REVOKE: u32 = 128;
+
+/// Bits that may be delegated without ADMIN.
+pub const DELEGABLE: u32 = READ | APPEND | WRITE | GRANT | CREATE | DELETE | REVOKE;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Grant {
@@ -18,9 +27,11 @@ pub struct Grant {
 
 pub fn normalize(rights: u32) -> u32 {
     if rights & ADMIN != 0 {
-        READ | APPEND | WRITE | GRANT | ADMIN
+        // ADMIN still expands to full partition ops in Genesis semantics.
+        // SPECTRUM may later separate management from plaintext READ.
+        DELEGABLE | ADMIN
     } else {
-        rights & (READ | APPEND | WRITE | GRANT | ADMIN)
+        rights & (DELEGABLE | ADMIN)
     }
 }
 
@@ -56,7 +67,7 @@ pub fn grant_to(
         .find(|g| g.subject == grantor && g.partition == partition)
         .map(|g| normalize(g.rights))
         .unwrap_or(0);
-    let add = add & (READ | APPEND | WRITE | GRANT);
+    let add = add & DELEGABLE & !ADMIN;
     if held & add != add {
         return Err(Error::Denied);
     }

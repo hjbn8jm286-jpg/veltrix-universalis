@@ -1,16 +1,17 @@
 # 研发路线
 
-只执行了 Phase 0 的核验和 Phase 1 的独立原型。Phase 2 到 Phase 7 没有开始。
+Phase 0 核验与 Phase 1 Genesis 0.0.1 已完成（历史）。LUMEN SOVEREIGN 将路线收敛为 CORPUS→SPECTRUM→PERSONA→AUTONOMIA→CIRCULATIO→SOVEREIGN。
 
 | 阶段 | 状态 |
 |---|---|
-| Phase 0 Fundamentum | 已核对 Puritas、工作区和接口。Notion 九份档案未能读取。文档在 `docs/`。 |
-| Phase 1 Prisma Genesis 0.0.1 | 宿主库、命令行、测试，以及一份未并入主线的客户机程序。第二台机器和整套历史回归还没有跑。 |
-| Phase 2 Persona | 未开始。要等 V-ID 有真实接口，并且本阶段的客户机集成做完。 |
-| Phase 3 Coniunctio | 未开始。Bridge 本轮没有新的实连。 |
-| Phase 4 Evolutio | 未开始。修订链只是对象上的父指针，不是版本引擎。 |
-| Phase 5 Organismus | 未开始。 |
-| Phase 6 Symbiosis | 未开始。 |
-| Phase 7 Civilitas | 未开始。`live_market` 保持 0。 |
+| Phase 0 Fundamentum | 已核对。Notion 直链仍 404；以 Hub 授权摘要与本机文档为准。 |
+| Phase 1 Prisma Genesis 0.0.1 | 宿主库、CLI、安全核心、客户机探针（侧分支）。 |
+| **CORPUS 0.0.2** | **进行中（本分支 `lumen-sovereign`）**：格式冻结、三重身份、分块索引、投影哈希策略。 |
+| SPECTRUM 0.0.3 | 未开始。 |
+| PERSONA 0.0.4 | 宿主 persona-core 0.0.2 已存在；文件主体专项未按 LUMEN 阶段重启。 |
+| AUTONOMIA 0.0.5 | 未开始。 |
+| CIRCULATIO 0.0.6 | 未开始。 |
+| SOVEREIGN 0.1.0 | 未开始。 |
+| Civilitas / live_market | `live_market=0`。 |
 
 客户机验证用的是 `universalis-guest` 工作区自己的启动盘，内核 EFI 复制自 Puritas，没有重编、也没有打开正在探测的磁盘。第二台机器的 22 端口仍然关着。整套历史回归会再占一份 QEMU，探测结束前不启动。

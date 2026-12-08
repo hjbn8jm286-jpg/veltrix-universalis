@@ -14,14 +14,17 @@ use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use sha2::{Digest, Sha256};
 
 use crate::access::{self, Grant, ADMIN};
+use crate::chunk::{self, ChunkManifest, KIND_CHUNKED, TYPE_CHUNKED};
+use crate::corpus;
 use crate::error::{Error, Result};
 use crate::identity::{TestSubject, ADAPTER};
+use crate::index::{self, ObjectIndexEntry, PartitionIndexEntry};
 use crate::object::{self, Record};
 use crate::pbe::{self, Value};
 use crate::seal::{self, Class, NONCE_LEN};
 
-const MAGIC: &[u8; 4] = b"PRSM";
-const VERSION: u16 = 1;
+const MAGIC: &[u8; 4] = corpus::MAGIC;
+const VERSION: u16 = corpus::WIRE_VERSION;
 
 #[derive(Clone, Debug)]
 struct Partition {
@@ -201,7 +204,24 @@ impl Container {
     ) -> Result<[u8; 16]> {
         self.require_current_auth()?;
         access::require(&self.grants, &subject.name, partition, access::WRITE)?;
-        let id = self.put(partition, None, name, bytes, false)?;
+        let id = self.put(partition, None, name, bytes, false, None)?;
+        self.write_file(None, false)?;
+        Ok(id)
+    }
+
+    /// Import with an explicit chunk size. Forces `kind=chunked` even below the
+    /// auto threshold. Chunk size must be within CORPUS limits.
+    pub fn import_chunked(
+        &mut self,
+        subject: &TestSubject,
+        partition: &str,
+        name: &str,
+        bytes: &[u8],
+        chunk_size: usize,
+    ) -> Result<[u8; 16]> {
+        self.require_current_auth()?;
+        access::require(&self.grants, &subject.name, partition, access::WRITE)?;
+        let id = self.put(partition, None, name, bytes, false, Some(chunk_size))?;
         self.write_file(None, false)?;
         Ok(id)
     }
@@ -216,7 +236,7 @@ impl Container {
         self.require_current_auth()?;
         access::require(&self.grants, &subject.name, partition, access::APPEND)?;
         let name = self.latest(partition, id)?.name;
-        self.put(partition, Some(id), &name, bytes, true)?;
+        self.put(partition, Some(id), &name, bytes, true, None)?;
         let revision = self.latest(partition, id)?.revision;
         self.write_file(None, false)?;
         Ok(revision)
@@ -232,7 +252,7 @@ impl Container {
     ) -> Result<[u8; 32]> {
         self.require_current_auth()?;
         access::require(&self.grants, &subject.name, partition, access::WRITE)?;
-        self.put(partition, Some(id), name, bytes, true)?;
+        self.put(partition, Some(id), name, bytes, true, None)?;
         let revision = self.latest(partition, id)?.revision;
         self.write_file(None, false)?;
         Ok(revision)
@@ -247,10 +267,60 @@ impl Container {
         self.require_current_auth()?;
         access::require(&self.grants, &subject.name, partition, access::READ)?;
         let record = self.latest(partition, id)?;
-        if object::content_hash(&record.body) != record.content_hash {
-            return Err(Error::Integrity);
+        materialize_payload(&record)
+    }
+
+    /// Random chunk read for `kind=chunked` objects. Rejects raw objects.
+    pub fn read_chunk(
+        &self,
+        subject: &TestSubject,
+        partition: &str,
+        id: [u8; 16],
+        chunk_index: u32,
+    ) -> Result<Vec<u8>> {
+        self.require_current_auth()?;
+        access::require(&self.grants, &subject.name, partition, access::READ)?;
+        let record = self.latest(partition, id)?;
+        if record.kind != KIND_CHUNKED {
+            return Err(Error::Unsupported("object is not chunked"));
         }
-        Ok(record.body)
+        let manifest = ChunkManifest::decode(&record.body)?;
+        Ok(manifest.read_chunk(chunk_index)?.to_vec())
+    }
+
+    pub fn partition_index(&self, subject: &TestSubject) -> Result<Vec<PartitionIndexEntry>> {
+        self.require_current_auth()?;
+        let mut rows = Vec::new();
+        for (name, part) in &self.partitions {
+            // Listing partition metadata requires READ on that partition.
+            if access::require(&self.grants, &subject.name, name, access::READ).is_err() {
+                continue;
+            }
+            let unique = unique_object_count(&part.records);
+            rows.push((name.clone(), part.class, unique));
+        }
+        Ok(index::partition_index(&rows))
+    }
+
+    pub fn object_index(
+        &self,
+        subject: &TestSubject,
+        partition: &str,
+    ) -> Result<Vec<ObjectIndexEntry>> {
+        self.require_current_auth()?;
+        access::require(&self.grants, &subject.name, partition, access::READ)?;
+        let part = self.partitions.get(partition).ok_or(Error::NotFound)?;
+        Ok(index::object_index(partition, part.class, &part.records))
+    }
+
+    /// Public projection redacts non-exportable content hashes.
+    pub fn object_index_projected(
+        &self,
+        subject: &TestSubject,
+        partition: &str,
+    ) -> Result<Vec<ObjectIndexEntry>> {
+        let entries = self.object_index(subject, partition)?;
+        Ok(index::project_public(&entries))
     }
 
     pub fn grant(
@@ -309,10 +379,7 @@ impl Container {
             .rev()
             .find(|record| record.name == name)
             .ok_or(Error::NotFound)?;
-        if object::content_hash(&record.body) != record.content_hash {
-            return Err(Error::Integrity);
-        }
-        Ok(record.body.clone())
+        materialize_payload(record)
     }
 
     pub fn generation(&self) -> u64 {
@@ -351,10 +418,7 @@ impl Container {
             access::READ,
         )?;
         let record = self.latest(partition, object)?;
-        if object::content_hash(&record.body) != record.content_hash {
-            return Err(Error::Integrity);
-        }
-        Ok(record.body)
+        materialize_payload(&record)
     }
 
     fn put(
@@ -364,6 +428,7 @@ impl Container {
         name: &str,
         bytes: &[u8],
         link_parent: bool,
+        force_chunk_size: Option<usize>,
     ) -> Result<[u8; 16]> {
         if bytes.len() > pbe::MAX_BYTES {
             return Err(Error::TooLarge);
@@ -382,15 +447,29 @@ impl Container {
         };
         let hash = object::content_hash(bytes);
         let revision = object::revision_id(&id, parent.as_ref(), &hash, n);
+        let identity = object::IdentityTriple::new(id, hash, revision);
+        identity.validate_distinct_roles()?;
+        let (kind, object_type, body) = if let Some(chunk_size) = force_chunk_size {
+            let manifest = ChunkManifest::split(bytes, chunk_size)?;
+            (KIND_CHUNKED.into(), TYPE_CHUNKED.into(), manifest.encode()?)
+        } else if chunk::should_auto_chunk(bytes.len()) {
+            let manifest = ChunkManifest::split(bytes, chunk::DEFAULT_CHUNK_SIZE)?;
+            (KIND_CHUNKED.into(), TYPE_CHUNKED.into(), manifest.encode()?)
+        } else {
+            ("raw".into(), "file.raw".into(), bytes.to_vec())
+        };
+        if body.len() > pbe::MAX_BYTES {
+            return Err(Error::TooLarge);
+        }
         part.records.push(Record {
             id,
             revision,
             parent,
-            object_type: "file.raw".into(),
+            object_type,
             content_hash: hash,
             name: name.into(),
-            kind: "raw".into(),
-            body: bytes.to_vec(),
+            kind,
+            body,
         });
         Ok(id)
     }
@@ -909,6 +988,31 @@ fn bytes_n<const N: usize>(bytes: &[u8]) -> Result<[u8; N]> {
     let mut out = [0u8; N];
     out.copy_from_slice(bytes);
     Ok(out)
+}
+
+fn materialize_payload(record: &Record) -> Result<Vec<u8>> {
+    if record.kind == KIND_CHUNKED {
+        let manifest = ChunkManifest::decode(&record.body)?;
+        let payload = manifest.assemble()?;
+        if object::content_hash(&payload) != record.content_hash {
+            return Err(Error::Integrity);
+        }
+        Ok(payload)
+    } else if object::content_hash(&record.body) != record.content_hash {
+        Err(Error::Integrity)
+    } else {
+        Ok(record.body.clone())
+    }
+}
+
+fn unique_object_count(records: &[Record]) -> usize {
+    let mut ids = Vec::new();
+    for record in records {
+        if !ids.iter().any(|id| id == &record.id) {
+            ids.push(record.id);
+        }
+    }
+    ids.len()
 }
 
 fn temp_path(path: &Path) -> PathBuf {

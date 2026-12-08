@@ -3,22 +3,65 @@ use alloc::vec;
 use alloc::vec::Vec;
 use sha2::{Digest, Sha256};
 
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::pbe::{self, Value};
 
 pub const ID_LEN: usize = 16;
 
+/// Stable long-term object identity. Survives rename, move, edit, and re-grant
+/// when the logical object continues. Never reuse as a content fingerprint.
+pub type ObjectId = [u8; 16];
+
+/// Integrity identifier of a concrete payload. Must change when content changes.
+pub type ContentHash = [u8; 32];
+
+/// Identity of one revision in an object's history.
+pub type RevisionId = [u8; 32];
+
+/// The three identities must not be mixed in APIs or authorization records.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IdentityTriple {
+    pub object_id: ObjectId,
+    pub content_hash: ContentHash,
+    pub revision_id: RevisionId,
+}
+
+impl IdentityTriple {
+    pub fn new(object_id: ObjectId, content_hash: ContentHash, revision_id: RevisionId) -> Self {
+        Self {
+            object_id,
+            content_hash,
+            revision_id,
+        }
+    }
+
+    /// Reject the only locally checkable type confusion: using the same 32-byte
+    /// value as both content hash and revision id.
+    pub fn validate_distinct_roles(&self) -> Result<()> {
+        if self.content_hash == self.revision_id {
+            return Err(Error::Unsupported("content hash must not equal revision id"));
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Record {
-    pub id: [u8; 16],
-    pub revision: [u8; 32],
-    pub parent: Option<[u8; 32]>,
+    pub id: ObjectId,
+    pub revision: RevisionId,
+    pub parent: Option<RevisionId>,
     pub object_type: String,
-    pub content_hash: [u8; 32],
+    pub content_hash: ContentHash,
     pub name: String,
-    /// `raw` bytes round-trip. `value` is canonical PBE.
+    /// `raw` inline bytes, `chunked` manifest body, or `value` canonical PBE.
     pub kind: String,
     pub body: Vec<u8>,
+}
+
+impl Record {
+    pub fn identity(&self) -> IdentityTriple {
+        IdentityTriple::new(self.id, self.content_hash, self.revision)
+    }
 }
 
 pub fn content_hash(bytes: &[u8]) -> [u8; 32] {
