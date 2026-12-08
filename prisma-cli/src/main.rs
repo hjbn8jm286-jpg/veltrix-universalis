@@ -237,6 +237,69 @@ fn run(args: &[String]) -> prisma_core::Result<()> {
                 println!("bytes={}", bytes.len());
             }
         }
+        "vista" => {
+            // Sovereign reader summary: granted partitions + object names only.
+            let container = Container::open_policy(
+                Path::new(&need(args, "--container")?),
+                need(args, "--password")?.as_bytes(),
+                policy_of(args),
+            )?;
+            let subject = subject_of(args);
+            println!(
+                "subject={} generation={} auth_generation={} require_hwm={}",
+                subject.name,
+                container.generation(),
+                container.auth_generation(),
+                container.require_highwater()
+            );
+            for part in container.partition_index(&subject)? {
+                println!(
+                    "partition={} encrypted={} objects≈{}",
+                    part.partition_id, part.encrypted, part.object_count
+                );
+                if let Ok(objs) = container.object_index(&subject, &part.partition_id) {
+                    for o in objs {
+                        println!("  {} kind={} name={}", hex(&o.object_id), o.kind, o.name);
+                    }
+                }
+            }
+        }
+        "patch-cas" => {
+            let mut container = open_mut(args)?;
+            let id = parse_hex16(&need(args, "--id")?)?;
+            let bytes =
+                fs::read(need(args, "--input")?).map_err(|e| prisma_core::Error::Io(e.to_string()))?;
+            let chunk = flag(args, "--chunk")
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(prisma_core::chunk::DEFAULT_CHUNK_SIZE);
+            let plan = container.patch_cas(
+                &subject_of(args),
+                &need(args, "--partition")?,
+                id,
+                &bytes,
+                chunk,
+            )?;
+            println!(
+                "patched reused={} rewritten={} bytes_rewritten={}",
+                plan.reused_chunks, plan.rewritten_chunks, plan.bytes_rewritten
+            );
+        }
+        "export-cas-package" => {
+            let container = Container::open_policy(
+                Path::new(&need(args, "--container")?),
+                need(args, "--password")?.as_bytes(),
+                policy_of(args),
+            )?;
+            let id = parse_hex16(&need(args, "--id")?)?;
+            let pkg = container.export_cas_package(
+                &subject_of(args),
+                &need(args, "--partition")?,
+                id,
+            )?;
+            let out = need(args, "--output")?;
+            fs::write(&out, pkg.encode()?).map_err(|e| prisma_core::Error::Io(e.to_string()))?;
+            println!("package {out} chunks={}", pkg.chunks.len());
+        }
         "project" => {
             let container = Container::open_policy(
                 Path::new(&need(args, "--container")?),
@@ -317,7 +380,7 @@ fn run(args: &[String]) -> prisma_core::Result<()> {
         }
         _ => {
             eprintln!(
-                "usage: prisma create|inspect|verify|import|import-cas|export|ls|stream|partition|grant|revoke|require-hwm|read|append|update|recover|stage|roles|project|blind-append|propose|transfer-manifest"
+                "usage: prisma create|inspect|verify|import|import-cas|export|export-cas-package|ls|vista|stream|patch-cas|partition|grant|revoke|require-hwm|read|append|update|recover|stage|roles|project|blind-append|propose|transfer-manifest"
             );
             return Err(prisma_core::Error::Unsupported("command"));
         }
