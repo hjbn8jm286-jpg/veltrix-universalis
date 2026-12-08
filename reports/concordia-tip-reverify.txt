@@ -1,0 +1,51 @@
+=== REVERIFY 9dc2ba46d7c79816850adff2b2b079b13f8d4009 ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.07s
+     Running unittests src/lib.rs (target/debug/build/prisma-core/0834d82dedd25780/out/prisma_core-0834d82dedd25780)
+
+running 18 tests
+test trusted_anchor::tests::maturity_labels ... ok
+test trusted_anchor::tests::design_witness_monotonic ... ok
+test cas_dedup::tests::cross_domain_reuse_denied ... ok
+test cas_lifecycle::tests::gc_requires_isolation_flag ... ok
+test pbe::tests::null_bool_and_uint_are_canonical ... ok
+test wire_v2::candidate_b::tests::duplicate_id_rejected ... ok
+test partition_model::tests::grant_does_not_expand_sibling_partition ... ok
+test pbe::tests::map_order_does_not_change_bytes ... ok
+test pbe::tests::rejects_duplicate_unsorted_unknown_and_deep_input ... ok
+test cas_portable::tests::package_round_trip_and_missing_chunk ... ok
+test wire_v2::candidate_a::tests::rejects_wrong_count ... ok
+test wire_v2::candidate_a::tests::round_trip_fixed_five ... ok
+test wire_v2::candidate_b::tests::round_trip_extensible ... ok
+test wire_v2::candidate_c::tests::round_trip_layered ... ok
+test wire_v2::codec::tests::length_mismatch_rejected ... ok
+test wire_v2::fuzz::tests::fuzz_probes_do_not_panic ... ok
+test wire_v2::tests::magic_gate ... ok
+test cas_incremental::tests::reuses_unchanged_prefix_chunks ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/concordia_p3.rs (target/debug/build/prisma-core/5efd31143e363c6e/out/concordia_p3-5efd31143e363c6e)
+
+running 10 tests
+test c10_anchor_maturity_unchanged ... ok
+test c07_dedup_cross_domain_still_denied ... ok
+test c08_lifecycle_gc_isolation_only ... ok
+test c01_v1_reader_rejects_research_prv2 ... ok
+test c02_v1_old_file_opens_on_new_reader ... ok
+test c06_portable_denies_unauthorized_export ... ok
+test c05_portable_package_self_contained_and_missing_chunk ... ok
+test c09_vista_surfaces_only_granted_partitions ... ok
+test c04_patch_cas_denied_after_revoke_on_reopen ... ok
+test c03_patch_cas_requires_write_and_keeps_integrity ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+     Running tests/immortalitas_p2a_wire.rs (target/debug/build/prisma-core/f7d88f26df1aae05/out/immortalitas_p2a_wire-f7d88f26df1aae05)
+
+running 3 tests
+test production_v1_path_rejects_research_magic ... ok
+test bounded_fuzz_rejects ... ok
+test three_candidates_round_trip_isolated ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
