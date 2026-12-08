@@ -1,0 +1,3 @@
+VERITAS_REGRESS_OK
+out=/Users/dangzihao/Veltrix-Prisma/reports/veritas-regress-20261208-164207
+note=development_side_only_not_veritas_pass

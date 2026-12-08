@@ -1,0 +1,10 @@
+== real_integration (live MeetingService) ==
+RESULT|PASS|adversarial=1|meeting_token_sha256=9bf9bc0ca8dfd92cf444cc6c630b8e0b6a6d93328782f8372ee5aa136bd20f6e|runtime=LUMEN_SOVEREIGN
+meet_leave_file=PASS
+ADV_post_leave_read=DENY|http=401
+meet_end=PASS
+ADV_replay_after_end=DENY|http=403
+lumen_file=PASS|runtime=host-persona-lumen
+result=PASS
+
+real_integration=PASS

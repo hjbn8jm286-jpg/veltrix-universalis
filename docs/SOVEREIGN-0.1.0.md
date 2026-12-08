@@ -12,6 +12,8 @@
 | 编辑提案 | 同测：dev propose → owner approve |
 | 文件主体 + 会议门 | MeetingFileGate 全相位；Autonomia 单次公开 Execute；散会撤权 |
 | CLI 试点脚本 | `scripts/sovereign_pilot.sh` → `reports/sovereign-pilot-*` |
+| 真实 MeetingService | `scripts/real_integration.py` + `tools/lumen-congress` → `reports/real-integration.txt`（host） |
+| 隔离 Hub 试点 | `~/Veltrix-Workspace/projects/prisma-lumen-pilot/Project.prisma`（非生产） |
 | 线格式 | 仍为 PRSM v1 |
 
 ## 分区映射（诚实）
@@ -26,9 +28,10 @@
 
 ## 未完成 / 禁止宣称
 
-- 未替换现有 Hub 数据、未迁私人记忆  
-- 未全面升级 V-Lens；MeetingFileGate ≠ MeetingService  
-- 未实现 CONVERGENTIA `svc_prisma`  
+- 未替换现有 Hub **生产** 数据、未迁私人记忆（隔离试点 ≠ 生产）  
+- 未全面升级 V-Lens UI；MeetingFileGate 已由 host 适配对接 live MeetingService，仍非 native EL0 会议服务  
+- 未实现 CONVERGENTIA `svc_prisma`（系统侧）  
+- 无 VERITAS 独立通过结论  
 - 无第二台物理机、无硬件防回滚  
 - `production_clearance=false`，`live_market=0`
 

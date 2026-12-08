@@ -1,0 +1,22 @@
+stage=SOVEREIGN version=0.1.0 wire=1 bridge_required=false
+created /Users/dangzihao/Veltrix-Prisma/reports/sovereign-pilot-20261208-164117/Project.prsm kdf=1
+imported 7c3997d1bd2bd96556d36f0b4f20aec0
+imported 68539384610492dbf22ba9eeb2f313c8
+imported 9e48e0857a777faad2ed6c0e56ca2064
+imported e98ee7f8e7f33078919a21dc09607e29
+imported 9a4ae93b7f397e98e4bfcf50f56b63bb
+granted
+granted
+granted
+== guest project ==
+partition=public objects=1
+  public.txt bytes=13
+== auditor roles ==
+public=禁止访问
+private=禁止访问
+restricted=可补充
+== owner roles ==
+public=可管理
+private=可管理
+restricted=可管理
+SOVEREIGN_PILOT_OK out=/Users/dangzihao/Veltrix-Prisma/reports/sovereign-pilot-20261208-164117

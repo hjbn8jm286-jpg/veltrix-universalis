@@ -1,0 +1,8 @@
+VERITAS_REGRESS
+ts_utc=2026-12-08T08:42:07Z
+tip=aaf7cfa
+branch=lumen-sovereign
+native_vos=0
+production_clearance=false
+live_market=0
+private_memory_migrated=0

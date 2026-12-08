@@ -1,87 +1,77 @@
-# 交给 VERITAS 的复测材料
+# VERITAS 独立验收交接 — LUMEN SOVEREIGN FINALIZATION
 
-开发侧已经停在 Persona 0.0.2 的收尾。本文只提供路径、命令和已经跑过的日志。VERITAS 的结论要单独写，不能把本文或 `PERSONA_OK` 当成验收通过。
+日期：2026-12-08  
+仓库：`/Users/dangzihao/Veltrix-Prisma` · 分支 `lumen-sovereign`  
+开发侧状态：**冻结并交接**。本文 **不是** VERITAS 通过结论。
 
-## 仓库
+> 历史说明：本文件此前记录 UNIVERSALIS Persona 0.0.2 客户机材料；该内容已被 LUMEN SOVEREIGN 交接取代。旧 UNIVERSALIS 路径仍以当时仓库/镜像为准，不并入本专项通过声明。
+
+## 1. 最终源码提交
 
 | 项 | 值 |
 |---|---|
-| 宿主 | `/Users/dangzihao/Veltrix-Universalis`，分支 `universalis-0.0.1` |
-| 镜像所依据的宿主提交 | `060a4c24c58b32f4b9c25c6a6f340b0d212c70e9` |
-| 客户机 | `/Users/dangzihao/Veltrix-Universalis/vos-guest`，分支 `universalis-guest` |
-| 镜像所依据的客户机提交 | `1aa7d5e825bae1edbb4911d8ba499d3fe4d53f4d` |
-| 客户机当前提交 | `9ee46c1cce782a1d7013b942907c3cf4b82b7b20` |
-
-`git diff 1aa7d5e 9ee46c1` 只应看到 `scripts/test_memoria.py`。那次提交不在镜像里。
-
-## 构建
-
-在客户机仓库：
+| 冻结前提交 | `aaf7cfa` Deliver SOVEREIGN 0.1.0 isolated pilot candidate |
+| 冻结提交 | `<FILLED_AFTER_FREEZE>` |
+| 证据提交（若分离） | `<FILLED_AFTER_RETEST>` |
 
 ```sh
-env -u CARGO_TARGET_DIR bash scripts/build.sh --features horizon
+git -C /Users/dangzihao/Veltrix-Prisma rev-parse HEAD
+git -C /Users/dangzihao/Veltrix-Prisma status --porcelain   # 应为空（交接完成后）
 ```
 
-当时的工具链是 rustc 1.100.1 `(20ddd0171 2026-11-25)`，cargo 1.100.1 `(3acc79c0c 2026-11-05)`。用户态目标 `aarch64-unknown-none`，内核目标 `aarch64-unknown-uefi`。`scripts/build.sh` 默认 `CARGO_NET_OFFLINE=true`。
+## 2. 交付清单
 
-已经复制的候选镜像：
+| # | 材料 | 路径 |
+|---|---|---|
+| 1 | 最终源码提交 | 见上 |
+| 2 | 六阶段功能验收矩阵 | `docs/STAGE-ACCEPTANCE-LEDGER.md` |
+| 3 | 正式格式规范 | `docs/PRISMA-FORMAT.md` · `docs/CORPUS-0.0.2-FORMAT.md` |
+| 4 | API / SDK 规范 | `docs/EXTERNAL-INTERFACE-DELIVERY.md` · 各 crate 源码 |
+| 5 | 安全威胁模型 | `docs/THREAT-MODEL.md` · `docs/*-THREAT-MODEL.md` · `docs/AUTONOMIA-0.0.5-THREAT-MODEL.md` |
+| 6 | 完整开发侧回归 | `docs/FINAL-REGRESSION-REPORT.md` · `reports/` |
+| 7 | MeetingService 实跑 | `docs/MEETING-SERVICE-ACCEPTANCE.md` · `reports/real-integration.txt` |
+| 8 | 动态授权对抗 | `docs/AUTONOMIA-0.0.5-THREAT-MODEL.md` · Meeting ADV_* 行 · `lumen-congress adversarial` |
+| 9 | 跨平台测试 | `docs/CIRCULATIO-0.0.6.md`（**PARTIAL**：缺第二物理机） |
+| 10 | 性能基准 | `docs/PERFORMANCE.md`（基线文档；本轮未新跑大规模 bench） |
+| 11 | 原始日志 | `reports/real-integration.txt` · `reports/veritas-regress-*` · `reports/final-regress-*` |
+| 12 | 已知限制 | `docs/CORPUS-0.0.2-KNOWN-LIMITATIONS.md` · 总账 PARTIAL 行 · 双回滚 |
+| 13 | 可复现构建 | 见下节 |
+| 14 | SHA256SUMS | `SHA256SUMS` · `SHA256SUMS.lumen-real.txt` |
+| 15 | 回滚方案 | 见下节 |
+| 16 | 本交接 | `docs/VERITAS-HANDOFF.md` |
+| — | 总索引 | `docs/SOVEREIGN-FINALIZATION.md` |
 
-- `vos-guest/reports/persona-final-20261207/BOOTAA64.EFI`
-- `vos-guest/reports/persona-final-20261207/bootfs.img`
-
-EFI SHA-256 `4730b65954877b04448010508c0ff0c8ef4273d7662d15ecedd8e7263513b3f8`。bootfs SHA-256 `9a03862035673aa5f904a3cb0574f44549c4ff5f1ab7a0575a43139a6df6a885`。构建日志是同目录的 `build.log`。各测试脚本把 ESP 和 bootfs 复制到自己的临时目录再启动，数据盘从空文件建起。
-
-宿主校验和是仓库根目录的 `SHA256SUMS`。它覆盖已跟踪的源码和文档，不覆盖客户机镜像。
-
-## 独立复测
-
-宿主拒绝用例：
+## 3. 可复现构建与复测
 
 ```sh
-cargo test -p persona-core --offline --test loop_checks
+cd /Users/dangzihao/Veltrix-Prisma
+git checkout lumen-sovereign
+git rev-parse HEAD   # = 冻结提交
+export CARGO_NET_OFFLINE=true
+cargo build --release -p prisma-cli -p lumen-congress --offline
+cargo test -p prisma-core --offline
+cargo test -p persona-core --offline
+bash scripts/sovereign_pilot.sh
+# MeetingService 必须监听 :7888
+python3 scripts/real_integration.py
+bash scripts/veritas_regress.sh
 ```
 
-客户机，工作目录是 `vos-guest`。跑之前删掉脚本要独占创建的旧测试盘，不要删 Puritas 探测盘：
+工具链：本机 `rustc`/`cargo`（offline registry cache）。
 
-```sh
-rm -f target/persona/data-persona.img
-python3 scripts/test_persona.py
+## 4. 回滚方案
 
-rm -f target/memoria/data-memoria.img
-python3 scripts/test_memoria.py
+1. 代码：`git checkout aaf7cfa` 回到隔离试点候选；或 `git checkout 875326c` 回到 auth-ignore 后 / CIRCULATIO 尖端前按需选择。  
+2. Hub 隔离试点：删除或冻结 `~/Veltrix-Workspace/projects/prisma-lumen-pilot/`（从未写入生产私人记忆）。  
+3. 容器：丢弃 `*.prsm` / `*.prsm.auth` 试点产物；注意双回滚限制。
 
-(cd scripts && python3 -c "import test_pkg_transaction as t; t.test_sector_exhaustion()")
+## 5. 开发侧 vs VERITAS
 
-python3 scripts/test_horizon_e2e.py
-python3 scripts/recheck_olm.py
-```
+| | 开发侧 | VERITAS |
+|---|---|---|
+| 本轮 | 冻结、复测、交接材料齐全 | **待独立判定** |
+| 禁止 | 把 `VERITAS_REGRESS_OK` / `result=PASS` 写成生产放行 | — |
 
-`test_memoria.py` 调用 `~/Veltrix-Universalis/target/debug/prisma`。需要先在宿主仓库执行 `cargo build -p prisma-cli --offline`。QEMU 使用 `~/Veltrix-Native-tools/cellar/qemu/11.1.3/bin/qemu-system-aarch64`，virt、HVF、512 MiB。Persona 用 MAC `52:54:00:dd:00:41`。MEMORIA 用 `52:54:00:dd:00:31`。
+## 6. 红线
 
-## 本轮日志
-
-目录 `vos-guest/reports/persona-final-20261207/`：
-
-| 文件 | 内容 |
-|---|---|
-| `loop_checks.log` | 宿主 4 项通过 |
-| `persona.log` | `PERSONA_OK` |
-| `memoria.log` | `MEMORIA_OK` |
-| `disk-full.log` | 512 KiB 卷升级被拒绝，旧包还在 |
-| `horizon.log` | 指向 `horizon-e2e-20261207-200429.txt`，32/32 |
-| `olm.log` | 第一次三轮里第三轮 `discover` 失败 |
-| `olm-rerun.log` | 同一脚本、同一镜像重跑，`olm_recheck_fail=0` |
-| `olm-pass/` | 重跑后三轮的原始会话 |
-| `olm-first/` | 第一次前两轮的会话。第三轮在写报告前就返回了，没有会话文件 |
-
-## 不要当成已经实现
-
-见 `docs/PERSONA-DESIGN-GAP.md`。会议、联邦发现、V-Mail、VTX 市场、Autonomia 和 Phase 3 都没有做。`native-vid` 不是内核身份服务。`test-not-vid` 仍是容器适配器。Persona 文件包用的是测试 KDF。
-
-磁盘写满测试没有另放一份包外用户文档。`u_memoria` 的 4 KiB、1 MiB、19 MiB 和重复释放由程序内部检查，日志只有 `[memoria] OK`。页表单独打满和两个进程同时匿名映射没有做。第二台物理机没有启动。
-
-## 回滚
-
-不要重置 `puritas-maintenance`，不要改 MedCore，不要打开 Puritas 探测盘。若要回到这轮收尾之前的源码，宿主是 `a41d71b`，客户机是 `c3e54ee`。那样会去掉预算检查顺序、客户机锁文件记录，以及 MEMORIA 清理残留见证的脚本。候选镜像就不会再对应该源码。
-
-`production_clearance` 保持 false。`live_market` 保持 0。
+`production_clearance=false` · `live_market=0` · `native_vos=0` · 无 Hub 生产迁移 · 无私人记忆迁移 · 不宣布 Native 全环通过。

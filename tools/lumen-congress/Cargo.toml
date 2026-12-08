@@ -1,0 +1,15 @@
+[package]
+name = "lumen-congress"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "LUMEN SOVEREIGN real host congress: persona-core + prisma-core + MeetingService token. Not Native EL0."
+
+[[bin]]
+name = "lumen-congress"
+path = "src/main.rs"
+
+[dependencies]
+persona-core = { path = "../../persona-core", default-features = false }
+prisma-core = { path = "../../prisma-core", default-features = true }
+sha2 = { version = "0.10", default-features = false }
