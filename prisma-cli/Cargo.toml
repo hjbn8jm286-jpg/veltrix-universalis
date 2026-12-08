@@ -1,8 +1,8 @@
 [package]
 name = "prisma-cli"
-version = "0.0.1"
+version = "0.0.6"
 edition = "2021"
-description = "Host CLI for Prisma Genesis 0.0.1."
+description = "Independent Prisma host CLI (CIRCULATIO 0.0.6). Does not require V-Lens or VHub."
 license = "MIT OR Apache-2.0"
 publish = false
 

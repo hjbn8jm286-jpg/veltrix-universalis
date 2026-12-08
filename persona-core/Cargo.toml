@@ -1,8 +1,8 @@
 [package]
 name = "persona-core"
-version = "0.0.4"
+version = "0.0.5"
 edition = "2021"
-description = "Persona 0.0.4 file-subject binding on the unified runtime. Not a kernel identity service."
+description = "Persona/AUTONOMIA 0.0.5 owner-delegated grants on the unified runtime."
 license = "MIT OR Apache-2.0"
 publish = false
 

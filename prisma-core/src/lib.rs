@@ -1,10 +1,8 @@
-//! Prisma SPECTRUM 0.0.3 (LUMEN SOVEREIGN Phase B).
+//! Prisma CIRCULATIO tip (LUMEN SOVEREIGN Phase E) with SPECTRUM/CORPUS retained.
 //!
-//! Wire format remains Genesis container version 1 (`PRSM`). CORPUS 0.0.2 and
-//! Genesis 0.0.1 containers must open unchanged. The byte format is available
-//! without std so a VOS EL0 program can use it. File helpers stay behind the
-//! `std` feature. `test-not-vid` remains the container adapter. `native-vid`
-//! only checks an Ed25519 possession proof.
+//! Wire format remains Genesis container version 1 (`PRSM`). Older containers
+//! must open unchanged. The byte format is available without std so a VOS EL0
+//! program can use it. File helpers stay behind the `std` feature.
 
 #![cfg_attr(not(feature = "std"), no_std)]
 
@@ -13,6 +11,7 @@ extern crate alloc;
 pub mod access;
 pub mod blind;
 pub mod chunk;
+pub mod circulatio;
 pub mod corpus;
 #[cfg(feature = "std")]
 pub mod container;
@@ -33,6 +32,7 @@ pub use access::{
 };
 pub use blind::{BlindReceipt, MAX_BLIND_BODY};
 pub use chunk::{ChunkManifest, DEFAULT_CHUNK_SIZE};
+pub use circulatio::{TransferManifest, STAGE as CIRCULATIO_STAGE, STAGE_VERSION as CIRCULATIO_VERSION};
 pub use corpus::{PRODUCT, PRODUCT_VERSION, STAGE, STAGE_VERSION, WIRE_VERSION};
 #[cfg(feature = "std")]
 pub use container::{recover, recover_policy, write_atomic, Container, Inspection};

@@ -3,8 +3,12 @@ use std::fs;
 use std::path::Path;
 use std::process::ExitCode;
 
+use prisma_core::circulatio::TransferManifest;
 use prisma_core::seal::{OpenPolicy, KDF_DEPLOY_CANDIDATE, KDF_TEST_ONLY};
-use prisma_core::{recover_policy, Container, TestSubject, APPEND, READ, WRITE};
+use prisma_core::{
+    recover_policy, Container, TestSubject, APPEND, READ, STAGE, STAGE_VERSION, WIRE_VERSION,
+    WRITE,
+};
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -140,9 +144,104 @@ fn run(args: &[String]) -> prisma_core::Result<()> {
             recover_policy(Path::new(&path), password.as_bytes(), policy_of(args))?;
             println!("recovered {path}");
         }
+        "stage" => {
+            println!(
+                "stage={STAGE} version={STAGE_VERSION} wire={WIRE_VERSION} bridge_required={}",
+                prisma_core::circulatio::local_open_requires_bridge()
+            );
+        }
+        "roles" => {
+            let container = Container::open_policy(
+                Path::new(&need(args, "--container")?),
+                need(args, "--password")?.as_bytes(),
+                policy_of(args),
+            )?;
+            let subject = subject_of(args);
+            for part in ["public", "private", "restricted"] {
+                println!("{part}={}", container.role_on(&subject, part));
+            }
+        }
+        "project" => {
+            let container = Container::open_policy(
+                Path::new(&need(args, "--container")?),
+                need(args, "--password")?.as_bytes(),
+                policy_of(args),
+            )?;
+            let view = container.project(&subject_of(args))?;
+            for part in view.partitions {
+                println!(
+                    "partition={} objects={}",
+                    part.partition_id,
+                    part.objects.len()
+                );
+                for obj in part.objects {
+                    println!("  {} bytes={}", obj.name, obj.body.len());
+                }
+            }
+        }
+        "blind-append" => {
+            let mut container = open_mut(args)?;
+            let id = parse_hex16(&need(args, "--id")?)?;
+            let bytes =
+                fs::read(need(args, "--input")?).map_err(|e| prisma_core::Error::Io(e.to_string()))?;
+            let receipt =
+                container.blind_append(&subject_of(args), &need(args, "--partition")?, id, &bytes)?;
+            println!(
+                "blind_ok rev={} hash={}",
+                hex32(&receipt.revision_id),
+                hex32(&receipt.content_hash)
+            );
+        }
+        "propose" => {
+            let mut container = open_mut(args)?;
+            let id = parse_hex16(&need(args, "--id")?)?;
+            let base = parse_hex32(&need(args, "--base")?)?;
+            let bytes =
+                fs::read(need(args, "--input")?).map_err(|e| prisma_core::Error::Io(e.to_string()))?;
+            let reason = flag(args, "--reason").unwrap_or_default();
+            let proposal = container.propose(
+                &subject_of(args),
+                &need(args, "--partition")?,
+                id,
+                base,
+                &bytes,
+                &reason,
+                b"",
+            )?;
+            println!("proposal {}", hex(&proposal));
+        }
+        "transfer-manifest" => {
+            let container = Container::open_policy(
+                Path::new(&need(args, "--container")?),
+                need(args, "--password")?.as_bytes(),
+                policy_of(args),
+            )?;
+            let id = parse_hex16(&need(args, "--id")?)?;
+            let partition = need(args, "--partition")?;
+            let subject = subject_of(args);
+            let body = container.read(&subject, &partition, id)?;
+            let entry = container
+                .object_index(&subject, &partition)?
+                .into_iter()
+                .find(|e| e.object_id == id)
+                .ok_or(prisma_core::Error::NotFound)?;
+            let chunk = flag(args, "--chunk")
+                .and_then(|s| s.parse().ok())
+                .unwrap_or_else(prisma_core::circulatio::default_chunk_size);
+            let manifest =
+                TransferManifest::from_payload(id, entry.revision_id, &partition, &body, chunk)?;
+            let out = need(args, "--output")?;
+            fs::write(&out, manifest.encode()?).map_err(|e| prisma_core::Error::Io(e.to_string()))?;
+            println!(
+                "manifest {} chunks={} total={}",
+                out,
+                manifest.chunk_hashes.len(),
+                manifest.total_len
+            );
+        }
         _ => {
             eprintln!(
-                "usage: prisma create|inspect|verify|import|export|partition|grant|read|append|update|recover"
+                "usage: prisma create|inspect|verify|import|export|partition|grant|read|append|update|recover|stage|roles|project|blind-append|propose|transfer-manifest"
             );
             return Err(prisma_core::Error::Unsupported("command"));
         }
@@ -213,6 +312,16 @@ fn parse_hex16(text: &str) -> prisma_core::Result<[u8; 16]> {
         return Err(prisma_core::Error::BadLength);
     }
     let mut id = [0u8; 16];
+    id.copy_from_slice(&bytes);
+    Ok(id)
+}
+
+fn parse_hex32(text: &str) -> prisma_core::Result<[u8; 32]> {
+    let bytes = decode_hex(text)?;
+    if bytes.len() != 32 {
+        return Err(prisma_core::Error::BadLength);
+    }
+    let mut id = [0u8; 32];
     id.copy_from_slice(&bytes);
     Ok(id)
 }
