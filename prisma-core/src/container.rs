@@ -677,6 +677,95 @@ impl Container {
         Ok(id)
     }
 
+    /// Incremental CAS update: rewrite only changed chunk windows (IMMORTALITAS P2B).
+    pub fn patch_cas(
+        &mut self,
+        subject: &TestSubject,
+        partition: &str,
+        id: [u8; 16],
+        new_bytes: &[u8],
+        chunk_size: usize,
+    ) -> Result<crate::cas_incremental::IncrementalPlan> {
+        self.require_current_auth()?;
+        access::require(&self.grants, &subject.name, partition, access::WRITE)?;
+        let record = self.latest(partition, id)?;
+        if record.kind != crate::chunk_store::KIND_CAS {
+            return Err(Error::Unsupported("not a cas.external object"));
+        }
+        let previous = crate::chunk_store::SealedCasManifest::decode(&record.body)?;
+        let previous_plain = self.materialize_cas(partition, &record)?;
+        let key = self.cas_seal_key(partition)?;
+        let mut store = crate::chunk_store::dir::DirChunkStore::open(
+            crate::chunk_store::dir::cas_root_for_container(&self.path),
+        )?;
+        let plan = crate::cas_incremental::plan_incremental_update(
+            &mut store,
+            &key,
+            partition,
+            &previous,
+            &previous_plain,
+            new_bytes,
+            chunk_size,
+        )?;
+        let name = record.name.clone();
+        let parent = Some(record.revision);
+        let part = self.partitions.get_mut(partition).ok_or(Error::NotFound)?;
+        let n = part.records.iter().filter(|r| r.id == id).count() as u64;
+        let revision = object::revision_id(&id, parent.as_ref(), &plan.next.content_hash, n);
+        let body = plan.next.encode()?;
+        part.records.push(Record {
+            id,
+            revision,
+            parent,
+            object_type: crate::chunk_store::TYPE_CAS.into(),
+            content_hash: plan.next.content_hash,
+            name,
+            kind: crate::chunk_store::KIND_CAS.into(),
+            body,
+        });
+        self.write_file(None, false)?;
+        Ok(plan)
+    }
+
+    /// Export a self-contained CAS portable package for one object.
+    pub fn export_cas_package(
+        &self,
+        subject: &TestSubject,
+        partition: &str,
+        id: [u8; 16],
+    ) -> Result<crate::cas_portable::PortablePackage> {
+        self.require_current_auth()?;
+        access::require(&self.grants, &subject.name, partition, access::READ)?;
+        let record = self.latest(partition, id)?;
+        if record.kind != crate::chunk_store::KIND_CAS {
+            return Err(Error::Unsupported("not a cas.external object"));
+        }
+        let manifest = crate::chunk_store::SealedCasManifest::decode(&record.body)?;
+        if manifest.content_hash != record.content_hash {
+            return Err(Error::Integrity);
+        }
+        let store = crate::chunk_store::dir::DirChunkStore::open(
+            crate::chunk_store::dir::cas_root_for_container(&self.path),
+        )?;
+        let mut chunks = Vec::new();
+        for h in &manifest.sealed_chunk_hashes {
+            let sealed = store.get(h)?;
+            chunks.push(crate::cas_portable::PortableChunk {
+                hash: *h,
+                sealed,
+            });
+        }
+        let pkg = crate::cas_portable::PortablePackage {
+            container_id: self.container_id,
+            partition: partition.into(),
+            object_name: record.name,
+            manifest,
+            chunks,
+        };
+        pkg.require_complete()?;
+        Ok(pkg)
+    }
+
     /// Stream a byte range from a CAS object without assembling the full payload.
     pub fn read_cas_range(
         &self,
