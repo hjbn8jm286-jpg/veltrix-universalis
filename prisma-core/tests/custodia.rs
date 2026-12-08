@@ -1,7 +1,10 @@
 use std::fs;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use prisma_core::seal::{OpenPolicy, KDF_TEST_ONLY};
 use prisma_core::{Container, Error, TestSubject, READ};
+
+static SEQ: AtomicU64 = AtomicU64::new(1);
 
 fn password() -> &'static [u8] {
     b"custodia-password"
@@ -12,23 +15,28 @@ fn owner() -> TestSubject {
 }
 
 fn sample() -> (std::path::PathBuf, Container) {
-    let dir = std::env::temp_dir().join(format!("prisma-custodia-{}-{}", std::process::id(), rand_tag()));
+    let dir = std::env::temp_dir().join(format!(
+        "prisma-custodia-{}-{}",
+        std::process::id(),
+        rand_tag()
+    ));
     fs::create_dir_all(&dir).unwrap();
     let path = dir.join("box.prsm");
     let container = Container::create_kdf_policy(&path, password(), KDF_TEST_ONLY, OpenPolicy::TEST).unwrap();
     (path, container)
 }
 
-fn rand_tag() -> u32 {
-    std::time::SystemTime::now()
+fn rand_tag() -> u64 {
+    let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
-        .subsec_nanos()
+        .subsec_nanos() as u64;
+    (SEQ.fetch_add(1, Ordering::Relaxed) << 32) | nanos
 }
 
 #[test]
 fn default_create_refuses_test_only_kdf() {
-    let dir = std::env::temp_dir().join(format!("prisma-custodia-kdf-{}", rand_tag()));
+    let dir = std::env::temp_dir().join(format!("prisma-custodia-kdf-{}-{}", std::process::id(), rand_tag()));
     fs::create_dir_all(&dir).unwrap();
     match Container::create_kdf(&dir.join("no.prsm"), password(), KDF_TEST_ONLY) {
         Err(Error::Unsupported(_)) => {}

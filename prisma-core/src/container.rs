@@ -13,7 +13,8 @@ use std::path::{Path, PathBuf};
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use sha2::{Digest, Sha256};
 
-use crate::access::{self, Grant, ADMIN};
+use crate::access::{self, Grant, ADMIN, OWNER_RIGHTS, READ};
+use crate::blind::{self, BlindLogEntry, BlindReceipt};
 use crate::chunk::{self, ChunkManifest, KIND_CHUNKED, TYPE_CHUNKED};
 use crate::corpus;
 use crate::error::{Error, Result};
@@ -21,7 +22,11 @@ use crate::identity::{TestSubject, ADAPTER};
 use crate::index::{self, ObjectIndexEntry, PartitionIndexEntry};
 use crate::object::{self, Record};
 use crate::pbe::{self, Value};
+use crate::proposal::{
+    self, Proposal, STATUS_APPROVED, STATUS_NEEDS_REVISION, STATUS_PENDING, STATUS_REJECTED,
+};
 use crate::seal::{self, Class, NONCE_LEN};
+use crate::spectrum::{self, ProjectedObject, ProjectedPartition, Projection};
 
 const MAGIC: &[u8; 4] = corpus::MAGIC;
 const VERSION: u16 = corpus::WIRE_VERSION;
@@ -58,6 +63,8 @@ pub struct Container {
     key_schedule: u8,
     auth_trusted: bool,
     adapter: String,
+    proposals: Vec<Proposal>,
+    blind_log: Vec<BlindLogEntry>,
 }
 
 impl Drop for Container {
@@ -133,7 +140,7 @@ impl Container {
             .map(|partition| Grant {
                 subject: "owner".into(),
                 partition: partition.into(),
-                rights: ADMIN,
+                rights: OWNER_RIGHTS,
             })
             .collect();
         let mut container = Self {
@@ -152,6 +159,8 @@ impl Container {
             key_schedule: 2,
             auth_trusted: true,
             adapter: ADAPTER.into(),
+            proposals: Vec::new(),
+            blind_log: Vec::new(),
         };
         container.generation = 1;
         container.write_file(None, false)?;
@@ -321,6 +330,232 @@ impl Container {
     ) -> Result<Vec<ObjectIndexEntry>> {
         let entries = self.object_index(subject, partition)?;
         Ok(index::project_public(&entries))
+    }
+
+    /// SPECTRUM view: only partitions with READ, with real payloads from those
+    /// partitions alone. Unauthorized partitions are omitted, not blanked in UI.
+    pub fn project(&self, subject: &TestSubject) -> Result<Projection> {
+        self.require_current_auth()?;
+        let mut parts = Vec::new();
+        let total = self.partitions.len();
+        for (name, part) in &self.partitions {
+            if access::require(&self.grants, &subject.name, name, READ).is_err() {
+                continue;
+            }
+            let mut objects = Vec::new();
+            for entry in index::object_index(name, part.class, &part.records) {
+                let record = latest_in(&part.records, entry.object_id).ok_or(Error::NotFound)?;
+                let body = materialize_payload(record)?;
+                objects.push(ProjectedObject {
+                    object_id: record.id,
+                    revision_id: record.revision,
+                    name: record.name.clone(),
+                    kind: record.kind.clone(),
+                    content_hash: if entry.content_hash_exportable {
+                        record.content_hash
+                    } else {
+                        record.content_hash
+                    },
+                    body,
+                });
+            }
+            parts.push(ProjectedPartition {
+                partition_id: name.clone(),
+                class: part.class,
+                objects,
+            });
+        }
+        spectrum::assert_not_ui_only_filter(parts.len(), total)?;
+        Ok(spectrum::projection_from_authorized(&subject.name, parts))
+    }
+
+    pub fn role_on(&self, subject: &TestSubject, partition: &str) -> &'static str {
+        spectrum::role_label(access::held_rights(&self.grants, &subject.name, partition))
+    }
+
+    /// Blind append: APPEND only, no prior plaintext returned, signed receipt,
+    /// duplicate submit rejected. Does not grant WRITE.
+    pub fn blind_append(
+        &mut self,
+        subject: &TestSubject,
+        partition: &str,
+        id: [u8; 16],
+        bytes: &[u8],
+    ) -> Result<BlindReceipt> {
+        self.require_current_auth()?;
+        access::require(&self.grants, &subject.name, partition, access::APPEND)?;
+        blind::validate_blind_body(bytes)?;
+        if self.blind_log.len() >= blind::MAX_BLIND_LOG {
+            return Err(Error::TooLarge);
+        }
+        let previous = self.latest(partition, id)?;
+        let parent = previous.revision;
+        let hash = object::content_hash(bytes);
+        let entry = BlindLogEntry {
+            subject: subject.name.clone(),
+            partition: partition.into(),
+            object_id: id,
+            parent_revision: parent,
+            content_hash: hash,
+        };
+        blind::reject_duplicate(&self.blind_log, &entry)?;
+        let name = previous.name;
+        self.put(partition, Some(id), &name, bytes, true, None)?;
+        let revision = self.latest(partition, id)?.revision;
+        let input = blind::receipt_sign_input(
+            &subject.name,
+            partition,
+            &id,
+            &parent,
+            &revision,
+            &hash,
+        );
+        let signature = self.signing.sign(&input).to_bytes();
+        self.blind_log.push(entry);
+        self.write_file(None, false)?;
+        Ok(BlindReceipt {
+            subject: subject.name.clone(),
+            partition: partition.into(),
+            object_id: id,
+            parent_revision: parent,
+            revision_id: revision,
+            content_hash: hash,
+            signature,
+        })
+    }
+
+    pub fn propose(
+        &mut self,
+        subject: &TestSubject,
+        partition: &str,
+        object_id: [u8; 16],
+        base_revision: [u8; 32],
+        proposed_body: &[u8],
+        reason: &str,
+        evidence: &[u8],
+    ) -> Result<[u8; 16]> {
+        self.require_current_auth()?;
+        access::require(&self.grants, &subject.name, partition, READ)?;
+        if self.proposals.len() >= proposal::MAX_PROPOSALS {
+            return Err(Error::TooLarge);
+        }
+        let current = self.latest(partition, object_id)?;
+        if current.revision != base_revision {
+            return Err(Error::Conflict);
+        }
+        if proposed_body.len() > proposal::MAX_PROPOSED_BODY
+            || reason.len() > proposal::MAX_REASON
+            || evidence.len() > proposal::MAX_EVIDENCE
+        {
+            return Err(Error::TooLarge);
+        }
+        let id = object::random_id()?;
+        let content_hash = object::content_hash(proposed_body);
+        let mut proposal = Proposal {
+            id,
+            proposer: subject.name.clone(),
+            partition: partition.into(),
+            object_id,
+            base_revision,
+            proposed_body: proposed_body.to_vec(),
+            content_hash,
+            reason: reason.into(),
+            evidence: evidence.to_vec(),
+            status: STATUS_PENDING.into(),
+            signature: [0u8; 64],
+        };
+        proposal.validate_limits()?;
+        let input = proposal::proposal_sign_input(&proposal)?;
+        proposal.signature = self.signing.sign(&input).to_bytes();
+        self.proposals.push(proposal);
+        self.write_file(None, false)?;
+        Ok(id)
+    }
+
+    pub fn list_proposals(&self, subject: &TestSubject, partition: &str) -> Result<Vec<Proposal>> {
+        self.require_current_auth()?;
+        access::require(&self.grants, &subject.name, partition, READ)?;
+        Ok(self
+            .proposals
+            .iter()
+            .filter(|p| p.partition == partition)
+            .cloned()
+            .collect())
+    }
+
+    pub fn approve_proposal(
+        &mut self,
+        approver: &TestSubject,
+        proposal_id: [u8; 16],
+    ) -> Result<[u8; 32]> {
+        self.require_current_auth()?;
+        let index = self
+            .proposals
+            .iter()
+            .position(|p| p.id == proposal_id)
+            .ok_or(Error::NotFound)?;
+        let proposal = self.proposals[index].clone();
+        if proposal.status != STATUS_PENDING && proposal.status != STATUS_NEEDS_REVISION {
+            return Err(Error::Conflict);
+        }
+        access::require(
+            &self.grants,
+            &approver.name,
+            &proposal.partition,
+            access::WRITE,
+        )?;
+        let current = self.latest(&proposal.partition, proposal.object_id)?;
+        if current.revision != proposal.base_revision {
+            return Err(Error::Conflict);
+        }
+        let name = current.name;
+        self.put(
+            &proposal.partition,
+            Some(proposal.object_id),
+            &name,
+            &proposal.proposed_body,
+            true,
+            None,
+        )?;
+        let revision = self.latest(&proposal.partition, proposal.object_id)?.revision;
+        self.proposals[index].status = STATUS_APPROVED.into();
+        self.write_file(None, false)?;
+        Ok(revision)
+    }
+
+    pub fn reject_proposal(&mut self, approver: &TestSubject, proposal_id: [u8; 16]) -> Result<()> {
+        self.set_proposal_status(approver, proposal_id, STATUS_REJECTED)
+    }
+
+    pub fn request_proposal_revision(
+        &mut self,
+        approver: &TestSubject,
+        proposal_id: [u8; 16],
+    ) -> Result<()> {
+        self.set_proposal_status(approver, proposal_id, STATUS_NEEDS_REVISION)
+    }
+
+    fn set_proposal_status(
+        &mut self,
+        approver: &TestSubject,
+        proposal_id: [u8; 16],
+        status: &str,
+    ) -> Result<()> {
+        self.require_current_auth()?;
+        let index = self
+            .proposals
+            .iter()
+            .position(|p| p.id == proposal_id)
+            .ok_or(Error::NotFound)?;
+        let partition = self.proposals[index].partition.clone();
+        access::require(&self.grants, &approver.name, &partition, access::WRITE)?;
+        if self.proposals[index].status != STATUS_PENDING
+            && self.proposals[index].status != STATUS_NEEDS_REVISION
+        {
+            return Err(Error::Conflict);
+        }
+        self.proposals[index].status = status.into();
+        self.write_file(None, false)
     }
 
     pub fn grant(
@@ -573,14 +808,24 @@ impl Container {
                 ("subject", Value::Text(rev.subject.clone())),
             ])?);
         }
+        let mut proposals = Vec::new();
+        for proposal in &self.proposals {
+            proposals.push(proposal.encode()?);
+        }
+        let mut blind_log = Vec::new();
+        for entry in &self.blind_log {
+            blind_log.push(entry.encode()?);
+        }
         let value = pbe::map(vec![
             ("adapter", Value::Text(self.adapter.clone())),
             ("auth_generation", Value::Uint(self.auth_generation)),
+            ("blind_log", Value::Array(blind_log)),
             ("container_id", Value::Bytes(self.container_id.to_vec())),
             ("generation", Value::Uint(self.generation)),
             ("grants", Value::Array(grants)),
             ("key_schedule", Value::Uint(u64::from(self.key_schedule))),
             ("partitions", Value::Array(parts)),
+            ("proposals", Value::Array(proposals)),
             ("revocations", Value::Array(revocations)),
             ("sign_nonce", Value::Bytes(sign_nonce.to_vec())),
             ("sign_pub", Value::Bytes(self.signing.verifying_key().to_bytes().to_vec())),
@@ -679,6 +924,26 @@ impl Container {
         } else {
             (auth_generation, true, revocations)
         };
+        let mut proposals = Vec::new();
+        if let Some(Value::Array(items)) = optional_field(&value, "proposals") {
+            if items.len() > proposal::MAX_PROPOSALS {
+                return Err(Error::TooLarge);
+            }
+            for item in items {
+                let parsed = Proposal::decode(item)?;
+                parsed.validate_limits()?;
+                proposals.push(parsed);
+            }
+        }
+        let mut blind_log = Vec::new();
+        if let Some(Value::Array(items)) = optional_field(&value, "blind_log") {
+            if items.len() > blind::MAX_BLIND_LOG {
+                return Err(Error::TooLarge);
+            }
+            for item in items {
+                blind_log.push(BlindLogEntry::decode(item)?);
+            }
+        }
         let pub_bytes = bytes_field(&value, "sign_pub")?;
         if pub_bytes.as_slice() != signing.verifying_key().as_bytes() {
             return Err(Error::Integrity);
@@ -701,6 +966,8 @@ impl Container {
             key_schedule,
             auth_trusted,
             adapter,
+            proposals,
+            blind_log,
         })
     }
 }

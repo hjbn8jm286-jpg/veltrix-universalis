@@ -1,8 +1,8 @@
 [package]
 name = "prisma-core"
-version = "0.0.2"
+version = "0.0.3"
 edition = "2021"
-description = "Prisma CORPUS 0.0.2 core (LUMEN SOVEREIGN). Wire-compatible with Genesis 0.0.1."
+description = "Prisma SPECTRUM 0.0.3 core (LUMEN SOVEREIGN). Wire-compatible with Genesis 0.0.1."
 license = "MIT OR Apache-2.0"
 publish = false
 

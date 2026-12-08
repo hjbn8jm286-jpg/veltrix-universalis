@@ -9,7 +9,7 @@ use alloc::vec::Vec;
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use sha2::{Digest, Sha256};
 
-use crate::access::{self, Grant, ADMIN};
+use crate::access::{self, Grant, OWNER_RIGHTS};
 use crate::corpus;
 use crate::error::{Error, Result};
 use crate::identity::ADAPTER;
@@ -215,7 +215,7 @@ fn encode_body(
     for name in names {
         grants.push(pbe::map(vec![
             ("partition", Value::Text(String::from(*name))),
-            ("rights", Value::Uint(u64::from(ADMIN))),
+            ("rights", Value::Uint(u64::from(OWNER_RIGHTS))),
             ("subject", Value::Text(String::from("owner"))),
         ])?);
     }

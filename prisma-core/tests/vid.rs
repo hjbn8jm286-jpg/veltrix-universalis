@@ -1,6 +1,6 @@
 use std::vec::Vec;
 
-use prisma_core::{access, Error, Grant, VidKey, VidRegistry, ADMIN, READ};
+use prisma_core::{access, Error, Grant, VidKey, VidRegistry, OWNER_RIGHTS, READ};
 
 fn grant(subject: &str, rights: u32) -> Grant {
     Grant {
@@ -19,7 +19,7 @@ fn possession_is_required_and_revocation_closes_later_use() {
     let container = [1u8; 16];
     let challenge = [7u8; 16];
     let signature = key.sign(&container, &challenge, 3, "private", "read", "owner", 3).unwrap();
-    let grants = [grant("owner", ADMIN)];
+    let grants = [grant("owner", OWNER_RIGHTS)];
     registry
         .authorize(&grants, &id, &signature, &container, &challenge, 3, "private", "read", 3, READ)
         .unwrap();

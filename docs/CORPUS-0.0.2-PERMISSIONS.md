@@ -27,5 +27,5 @@
 ## 不变量
 
 - READ ⊈ WRITE；WRITE ⊈ ADMIN 自动越权到其他分区  
-- 本阶段 ADMIN 仍规范化为含本分区全部位（含 READ）；SPECTRUM 再评估“管理≠明文”  
+- SPECTRUM 0.0.3：`ADMIN` 规范化**不再**自动包含 READ；所有者使用 `OWNER_RIGHTS`  
 - 身份认证 ≠ 数据访问授权；`test-not-vid` 不是 Native V-ID

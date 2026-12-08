@@ -18,6 +18,10 @@ pub const REVOKE: u32 = 128;
 /// Bits that may be delegated without ADMIN.
 pub const DELEGABLE: u32 = READ | APPEND | WRITE | GRANT | CREATE | DELETE | REVOKE;
 
+/// Default owner grant: management plus explicit plaintext READ.
+/// SPECTRUM: ADMIN alone does not imply READ.
+pub const OWNER_RIGHTS: u32 = DELEGABLE | ADMIN;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Grant {
     pub subject: String,
@@ -27,12 +31,19 @@ pub struct Grant {
 
 pub fn normalize(rights: u32) -> u32 {
     if rights & ADMIN != 0 {
-        // ADMIN still expands to full partition ops in Genesis semantics.
-        // SPECTRUM may later separate management from plaintext READ.
-        DELEGABLE | ADMIN
+        // Preserve explicit READ; do not invent plaintext access from ADMIN alone.
+        (rights & READ) | (DELEGABLE & !READ) | ADMIN
     } else {
         rights & (DELEGABLE | ADMIN)
     }
+}
+
+pub fn held_rights(grants: &[Grant], subject: &str, partition: &str) -> u32 {
+    grants
+        .iter()
+        .find(|g| g.subject == subject && g.partition == partition)
+        .map(|g| normalize(g.rights))
+        .unwrap_or(0)
 }
 
 pub fn allows(rights: u32, need: u32) -> bool {

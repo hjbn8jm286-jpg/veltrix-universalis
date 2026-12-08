@@ -4,9 +4,13 @@
 //! 0.0.1 containers must open unchanged. This module records the product stage,
 //! not a new incompatible file version.
 
-/// Product / stage label for LUMEN SOVEREIGN Phase A.
+/// Last frozen CORPUS stage label (Phase A). SPECTRUM keeps the same wire version.
 pub const PRODUCT: &str = "CORPUS";
 pub const PRODUCT_VERSION: &str = "0.0.2";
+
+/// Current LUMEN SOVEREIGN product stage.
+pub const STAGE: &str = "SPECTRUM";
+pub const STAGE_VERSION: &str = "0.0.3";
 
 /// On-disk container major version. Unchanged from Genesis 0.0.1.
 pub const WIRE_VERSION: u16 = 1;
