@@ -1,6 +1,6 @@
 use prisma_core::portable::{self, Input};
 use prisma_core::seal::{OpenPolicy, KDF_DEPLOY_CANDIDATE, KDF_TEST_ONLY};
-use prisma_core::{Container, Error, TestSubject, APPEND, READ};
+use prisma_core::{Container, Error, TestSubject, APPEND, GRANT, READ, WRITE};
 
 fn fill(buf: &mut [u8]) -> prisma_core::Result<()> {
     static mut N: u8 = 9;
@@ -103,6 +103,225 @@ fn deploy_candidate_roundtrip_and_class_refusal() {
     ));
     assert_eq!(prisma_core::seal::kdf_params(KDF_DEPLOY_CANDIDATE).unwrap().m_kib, 19 * 1024);
     let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn portable_append_grant_revoke_recover_charter() {
+    let mut built = sample();
+    // APPEND without APPEND rights → Denied
+    assert!(matches!(
+        portable::append_named(
+            &built.container,
+            b"pw",
+            "outsider",
+            "public",
+            "a.txt",
+            b"x",
+            OpenPolicy::TEST,
+            &built.auth,
+            &mut fill,
+        ),
+        Err(Error::Denied)
+    ));
+    // limited grantor cannot exceed own rights
+    built = portable::grant(
+        &built.container,
+        b"pw",
+        "owner",
+        "limited",
+        "public",
+        READ | GRANT,
+        OpenPolicy::TEST,
+        &built.auth,
+        &mut fill,
+    )
+    .unwrap();
+    assert!(matches!(
+        portable::grant(
+            &built.container,
+            b"pw",
+            "limited",
+            "victim",
+            "public",
+            WRITE,
+            OpenPolicy::TEST,
+            &built.auth,
+            &mut fill,
+        ),
+        Err(Error::Denied)
+    ));
+    built = portable::grant(
+        &built.container,
+        b"pw",
+        "owner",
+        "reader",
+        "public",
+        READ,
+        OpenPolicy::TEST,
+        &built.auth,
+        &mut fill,
+    )
+    .unwrap();
+    built = portable::grant(
+        &built.container,
+        b"pw",
+        "owner",
+        "adder",
+        "public",
+        APPEND,
+        OpenPolicy::TEST,
+        &built.auth,
+        &mut fill,
+    )
+    .unwrap();
+    // append≠read: reader cannot append
+    assert!(matches!(
+        portable::append_named(
+            &built.container,
+            b"pw",
+            "reader",
+            "public",
+            "a.txt",
+            b"v2",
+            OpenPolicy::TEST,
+            &built.auth,
+            &mut fill,
+        ),
+        Err(Error::Denied)
+    ));
+    built = portable::append_named(
+        &built.container,
+        b"pw",
+        "adder",
+        "public",
+        "a.txt",
+        b"v2",
+        OpenPolicy::TEST,
+        &built.auth,
+        &mut fill,
+    )
+    .unwrap();
+    assert_eq!(
+        portable::read_named(
+            &built.container,
+            b"pw",
+            "reader",
+            "public",
+            "a.txt",
+            OpenPolicy::TEST,
+            &built.auth
+        )
+        .unwrap(),
+        b"v2"
+    );
+    let disclosed = portable::read_named(
+        &built.container,
+        b"pw",
+        "reader",
+        "public",
+        "a.txt",
+        OpenPolicy::TEST,
+        &built.auth,
+    )
+    .unwrap();
+    built = portable::revoke(
+        &built.container,
+        b"pw",
+        "owner",
+        "reader",
+        "public",
+        READ,
+        OpenPolicy::TEST,
+        &built.auth,
+        &mut fill,
+    )
+    .unwrap();
+    assert_eq!(
+        portable::read_named(
+            &built.container,
+            b"pw",
+            "reader",
+            "public",
+            "a.txt",
+            OpenPolicy::TEST,
+            &built.auth
+        ),
+        Err(Error::Denied)
+    );
+    assert_eq!(disclosed, b"v2");
+    // missing auth denied
+    assert_eq!(
+        portable::read_named(
+            &built.container,
+            b"pw",
+            "owner",
+            "public",
+            "a.txt",
+            OpenPolicy::TEST,
+            &[]
+        ),
+        Err(Error::Denied)
+    );
+    // recover content keeps revocations (reader still denied)
+    let recovered = portable::recover(
+        &built.container,
+        None,
+        b"pw",
+        OpenPolicy::TEST,
+        &built.auth,
+        &mut fill,
+    )
+    .unwrap();
+    assert_eq!(
+        portable::read_named(
+            &recovered.container,
+            b"pw",
+            "reader",
+            "public",
+            "a.txt",
+            OpenPolicy::TEST,
+            &recovered.auth
+        ),
+        Err(Error::Denied)
+    );
+    assert_eq!(
+        portable::read_named(
+            &recovered.container,
+            b"pw",
+            "owner",
+            "public",
+            "a.txt",
+            OpenPolicy::TEST,
+            &recovered.auth
+        )
+        .unwrap(),
+        b"v2"
+    );
+    // backup path: corrupt primary, recover from backup without resurrecting rights
+    let mut corrupt = built.container.clone();
+    let mid = corrupt.len() / 2;
+    corrupt[mid] ^= 0x5a;
+    let from_bak = portable::recover(
+        &corrupt,
+        Some(&built.container),
+        b"pw",
+        OpenPolicy::TEST,
+        &built.auth,
+        &mut fill,
+    )
+    .unwrap();
+    assert_eq!(
+        portable::read_named(
+            &from_bak.container,
+            b"pw",
+            "reader",
+            "public",
+            "a.txt",
+            OpenPolicy::TEST,
+            &from_bak.auth
+        ),
+        Err(Error::Denied)
+    );
 }
 
 #[test]
