@@ -1,0 +1,192 @@
+=== TRANSITUS REGRESSION 2026-12-08T13:58:38Z ===
+   Compiling prisma-core v0.1.0 (/Users/dangzihao/Veltrix-Prisma/prisma-core)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.61s
+     Running unittests src/lib.rs (target/debug/build/prisma-core/0834d82dedd25780/out/prisma_core-0834d82dedd25780)
+
+running 18 tests
+test trusted_anchor::tests::design_witness_monotonic ... ok
+test trusted_anchor::tests::maturity_labels ... ok
+test cas_dedup::tests::cross_domain_reuse_denied ... ok
+test pbe::tests::null_bool_and_uint_are_canonical ... ok
+test cas_lifecycle::tests::gc_requires_isolation_flag ... ok
+test partition_model::tests::grant_does_not_expand_sibling_partition ... ok
+test pbe::tests::map_order_does_not_change_bytes ... ok
+test wire_v2::codec::tests::length_mismatch_rejected ... ok
+test wire_v2::candidate_b::tests::duplicate_id_rejected ... ok
+test wire_v2::candidate_a::tests::rejects_wrong_count ... ok
+test wire_v2::fuzz::tests::fuzz_probes_do_not_panic ... ok
+test wire_v2::candidate_c::tests::round_trip_layered ... ok
+test wire_v2::candidate_b::tests::round_trip_extensible ... ok
+test cas_portable::tests::package_round_trip_and_missing_chunk ... ok
+test wire_v2::candidate_a::tests::round_trip_fixed_five ... ok
+test wire_v2::tests::magic_gate ... ok
+test pbe::tests::rejects_duplicate_unsorted_unknown_and_deep_input ... ok
+test cas_incremental::tests::reuses_unchanged_prefix_chunks ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/aeternitas_authforward.rs (target/debug/build/prisma-core/23c00462b4e9dd1e/out/aeternitas_authforward-23c00462b4e9dd1e)
+
+running 6 tests
+test af01_owner_recovers_old_content_under_current_auth ... ok
+test af05_partition_rights_do_not_expand ... ok
+test af06_authforward_does_not_bypass_required_hwm ... ok
+test af02_revocation_survives_content_rollback ... ok
+test af04_auth_generation_stays_current ... ok
+test af03_old_grant_does_not_revive_via_content_only ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.32s
+
+     Running tests/aeternitas_cas_api.rs (target/debug/build/prisma-core/e690a34fc5cc216c/out/aeternitas_cas_api-e690a34fc5cc216c)
+
+running 4 tests
+test cas_denies_reader_without_grant ... ok
+test cas_tampered_block_fails ... ok
+test container_import_cas_round_trip_and_range ... ok
+test cas_32mib_logical_object_bounded_chunks ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.56s
+
+     Running tests/aeternitas_cas_integrity.rs (target/debug/build/prisma-core/35e0de1dc51a3dda/out/aeternitas_cas_integrity-35e0de1dc51a3dda)
+
+running 12 tests
+test i07_duplicate_chunk_ref_detected_via_length_or_hash ... ok
+test i10_old_chunk_replay_without_manifest_update_ignored ... ok
+test i02_chunked_reopen_ok ... ok
+test i03_manifest_tamper_fails_open_or_read ... ok
+test i06_chunk_order_swap_fails_logical_hash ... ok
+test i05_missing_chunk_fails_read ... ok
+test i04_chunk_content_tamper_fails_read ... ok
+test i11_logical_length_mismatch_fails ... ok
+test i01_cas_reopen_ok ... ok
+test i08_cross_object_chunk_swap_fails ... ok
+test i09_cross_partition_chunk_fails_aad ... ok
+test i12_invalid_manifest_reference_fails ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.76s
+
+     Running tests/aeternitas_rollback_matrix.rs (target/debug/build/prisma-core/220479eddd516a64/out/aeternitas_rollback_matrix-220479eddd516a64)
+
+running 15 tests
+test m08_delete_hwm_optional_still_opens ... ok
+test m09_corrupt_hwm_denies ... ok
+test m08b_delete_hwm_required_denies ... ok
+test m05_prsm_and_hwm_old_auth_new ... ok
+test m01_rollback_prsm_only_stale_auth_path ... ok
+test m03_rollback_hwm_only_keeps_open_if_pair_ok ... ok
+test m07_triple_rollback_without_hwm_limit ... ok
+test m04_paired_prsm_auth_with_hwm_denied ... ok
+test m02_rollback_auth_only ... ok
+test m10_foreign_hwm_rejected ... ok
+test m11_restore_pre_revoke_bak_keeps_revocation ... ok
+test m12_restore_pre_key_rotate_shape_keeps_current_auth ... ok
+test m14_append_after_authforward_open ... ok
+test m15_resave_after_triple_rollback_limit ... ok
+test m13_regrant_after_rollback_pair ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.13s
+
+     Running tests/aeternitas_sigillum_security.rs (target/debug/build/prisma-core/664f32013003afe4/out/aeternitas_sigillum_security-664f32013003afe4)
+
+running 10 tests
+test require_hwm_persisted_flag_not_caller_opt_in ... ok
+test cas_chunks_without_manifest_commit_do_not_appear_as_objects ... ok
+test require_hwm_corrupt_denies ... ok
+test require_hwm_missing_denies ... ok
+test stream_requires_partition_read ... ok
+test stream_denied_after_revoke_on_reopen ... ok
+test old_container_cannot_overwrite_new_auth_witness ... ok
+test regrant_only_by_holder_with_grant_right ... ok
+test require_hwm_foreign_denies ... ok
+test stale_auth_cannot_clear_tombstones ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.81s
+
+     Running tests/concordia_p3.rs (target/debug/build/prisma-core/5efd31143e363c6e/out/concordia_p3-5efd31143e363c6e)
+
+running 10 tests
+test c07_dedup_cross_domain_still_denied ... ok
+test c08_lifecycle_gc_isolation_only ... ok
+test c10_anchor_maturity_unchanged ... ok
+test c01_v1_reader_rejects_research_prv2 ... ok
+test c02_v1_old_file_opens_on_new_reader ... ok
+test c06_portable_denies_unauthorized_export ... ok
+test c05_portable_package_self_contained_and_missing_chunk ... ok
+test c09_vista_surfaces_only_granted_partitions ... ok
+test c04_patch_cas_denied_after_revoke_on_reopen ... ok
+test c03_patch_cas_requires_write_and_keeps_integrity ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.45s
+
+     Running tests/custodia.rs (target/debug/build/prisma-core/12a53638a9d5d6fd/out/custodia-12a53638a9d5d6fd)
+
+running 6 tests
+test default_create_refuses_test_only_kdf ... ok
+test new_containers_use_a_separate_signing_wrap ... ok
+test proof_is_bound_to_the_open_container ... ok
+test tampered_generation_is_not_written_over ... ok
+test missing_auth_state_denies_current_access ... ok
+test backup_restore_keeps_a_revocation ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.46s
+
+     Running tests/immortalitas_p2a_wire.rs (target/debug/build/prisma-core/f7d88f26df1aae05/out/immortalitas_p2a_wire-f7d88f26df1aae05)
+
+running 3 tests
+test production_v1_path_rejects_research_magic ... ok
+test bounded_fuzz_rejects ... ok
+test three_candidates_round_trip_isolated ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/immortalitas_p2b_cas.rs (target/debug/build/prisma-core/f410d2d27c49ef8e/out/immortalitas_p2b_cas-f410d2d27c49ef8e)
+
+running 2 tests
+test portable_package_round_trip_and_incomplete_reject ... ok
+test patch_cas_reuses_unchanged_chunks ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.22s
+
+     Running tests/immortalitas_p2cd.rs (target/debug/build/prisma-core/8bb9e169e7691347/out/immortalitas_p2cd-8bb9e169e7691347)
+
+running 2 tests
+test hardware_anchor_is_model_only ... ok
+test wire_architectures_named_without_winner ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/maxima_pair_seal.rs (target/debug/build/prisma-core/c8a12ba0efc9bd5f/out/maxima_pair_seal-c8a12ba0efc9bd5f)
+
+running 5 tests
+test asymmetric_container_rollback_with_newer_auth_is_auth_forward ... ok
+test asymmetric_auth_rollback_is_rejected ... ok
+test paired_rollback_without_hwm_still_opens_document_limit ... ok
+test paired_rollback_denied_with_retained_hwm ... ok
+test grant_still_works_under_pair_seal ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.28s
+
+     Running tests/maxima_zones_cas.rs (target/debug/build/prisma-core/d8890b34fb38301c/out/maxima_zones_cas-d8890b34fb38301c)
+
+running 6 tests
+test zone_visibility_respects_partition_rights ... ok
+test five_zones_map_onto_three_partitions ... ok
+test cas_detects_bit_flip_in_stored_chunk ... ok
+test dir_cas_persists ... ok
+test cas_round_trip_and_missing_chunk ... ok
+test cas_logical_size_may_exceed_single_pbe_object ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.64s
+
+     Running tests/transitus_durability.rs (target/debug/build/prisma-core/f0491870d1c7fb8f/out/transitus_durability-f0491870d1c7fb8f)
+
+running 6 tests
+test t06_require_hwm_still_enforced_after_durable_path ... ok
+test t04_orphan_cas_without_manifest_not_indexed ... ok
+test t05_disk_full_budget_refuses_oversized_save ... ok
+test t01_auth_and_hwm_written_durably_beside_container ... ok
+test t02_cas_chunks_persist_before_reopen_read ... ok
+test t03_auth_failure_window_does_not_revive_via_old_auth_restore ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s
+

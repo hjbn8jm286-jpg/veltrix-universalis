@@ -1047,10 +1047,13 @@ impl Container {
         push_frame(&mut signed, self.kdf_id, &self.salt, &body, &sig);
         let tag = seal::mac(&self.master, &signed)?;
         signed.extend_from_slice(&tag);
+        // Commit point 1: durable `.prsm` (tmp sync + rename + parent sync).
         write_atomic(&self.path, &signed, budget)?;
         self.loaded_generation = self.generation;
         let file_mac = container_file_mac(&signed)?;
         if self.key_schedule >= 2 {
+            // Commit points 2–3: separate durable files — NOT one atomic triad.
+            // Failure after point 1 leaves advanced container with stale sidecar(s).
             write_auth(self, &file_mac)?;
             write_highwater(self, &file_mac)?;
         }
@@ -1359,7 +1362,15 @@ pub fn recover_policy(path: &Path, password: &[u8], policy: seal::OpenPolicy) ->
     Ok(())
 }
 
+/// Host durable single-file replace: tmp → `sync_all` → rename → best-effort parent sync.
+///
+/// TRANSITUS: strengthens per-file durability. Does **not** provide multi-file
+/// atomicity across `.prsm` / `.auth` / `.hwm` / `.cas`.
 pub fn write_atomic(path: &Path, bytes: &[u8], budget: Option<usize>) -> Result<()> {
+    write_durable(path, bytes, budget)
+}
+
+fn write_durable(path: &Path, bytes: &[u8], budget: Option<usize>) -> Result<()> {
     if let Some(limit) = budget {
         if bytes.len() > limit {
             return Err(Error::DiskFull);
@@ -1377,6 +1388,21 @@ pub fn write_atomic(path: &Path, bytes: &[u8], budget: Option<usize>) -> Result<
         fs::rename(path, &bak).map_err(|e| Error::Io(e.to_string()))?;
     }
     fs::rename(&tmp, path).map_err(|e| Error::Io(e.to_string()))?;
+    sync_parent_dir(path)?;
+    Ok(())
+}
+
+/// Best-effort directory durability after rename (Host only; not device FLUSH).
+fn sync_parent_dir(path: &Path) -> Result<()> {
+    let Some(parent) = path.parent() else {
+        return Ok(());
+    };
+    if parent.as_os_str().is_empty() {
+        return Ok(());
+    }
+    // Opening "." / missing parent is an Io error — surface it.
+    let dir = File::open(parent).map_err(|e| Error::Io(e.to_string()))?;
+    dir.sync_all().map_err(|e| Error::Io(e.to_string()))?;
     Ok(())
 }
 
@@ -1739,7 +1765,8 @@ fn write_auth(container: &Container, container_mac: &[u8; 32]) -> Result<()> {
         Some(container_mac),
         container.generation,
     )?;
-    fs::write(auth_path(&container.path), bytes).map_err(|err| Error::Io(err.to_string()))
+    // TRANSITUS: durable replace — still a separate file from `.prsm` / `.hwm`.
+    write_durable(&auth_path(&container.path), &bytes, None)
 }
 
 fn write_highwater(container: &Container, container_mac: &[u8; 32]) -> Result<()> {
@@ -1751,7 +1778,7 @@ fn write_highwater(container: &Container, container_mac: &[u8; 32]) -> Result<()
         container_mac: *container_mac,
     };
     let bytes = mark.encode(&container.master)?;
-    fs::write(path, bytes).map_err(|err| Error::Io(err.to_string()))
+    write_durable(&path, &bytes, None)
 }
 
 fn read_auth(path: &Path, master: &[u8; 32], container_id: &[u8; 16]) -> Result<AuthState> {

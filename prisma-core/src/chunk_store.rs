@@ -209,9 +209,22 @@ pub mod dir {
                 }
                 return Ok(());
             }
+            // TRANSITUS Host: sync chunk tmp before rename; parent sync best-effort.
+            // Not a multi-file transaction with Manifest / container.
+            use std::fs::File;
+            use std::io::Write;
             let tmp = path.with_extension("tmp");
-            fs::write(&tmp, data).map_err(|e| Error::Io(e.to_string()))?;
+            {
+                let mut file = File::create(&tmp).map_err(|e| Error::Io(e.to_string()))?;
+                file.write_all(data).map_err(|e| Error::Io(e.to_string()))?;
+                file.sync_all().map_err(|e| Error::Io(e.to_string()))?;
+            }
             fs::rename(&tmp, &path).map_err(|e| Error::Io(e.to_string()))?;
+            if let Some(parent) = path.parent() {
+                if let Ok(dir) = File::open(parent) {
+                    let _ = dir.sync_all();
+                }
+            }
             Ok(())
         }
 
