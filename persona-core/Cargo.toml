@@ -1,8 +1,8 @@
 [package]
 name = "persona-core"
-version = "0.0.5"
+version = "0.1.0"
 edition = "2021"
-description = "Persona/AUTONOMIA 0.0.5 owner-delegated grants on the unified runtime."
+description = "Persona SOVEREIGN 0.1.0 candidate: file subject, Autonomia, meeting gate."
 license = "MIT OR Apache-2.0"
 publish = false
 

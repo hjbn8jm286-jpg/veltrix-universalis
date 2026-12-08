@@ -7,6 +7,6 @@
 | PERSONA 0.0.4 | c800f61 | 完成 |
 | AUTONOMIA 0.0.5 | （本批） | 完成 |
 | CIRCULATIO 0.0.6 | （本批） | 完成 |
-| SOVEREIGN 0.1.0 | MeetingFileGate 准备 | **未**联合验收 / **未** Hub 生产试点 |
+| SOVEREIGN 0.1.0 | 开发侧候选（本批） | 隔离试点测试通过；**未** VERITAS 联合验收 / **未** Hub 生产 |
 
 `production_clearance=false` · `live_market=0`

@@ -11,6 +11,8 @@ fn circulatio_stage_and_local_open() {
     assert!(!local_open_requires_bridge());
     assert!(target_platforms().contains(&"macos"));
     assert!(target_platforms().contains(&"vos"));
+    // Workspace tip may be SOVEREIGN while this module keeps CIRCULATIO labels.
+    assert!(!prisma_core::STAGE.is_empty());
 }
 
 #[test]

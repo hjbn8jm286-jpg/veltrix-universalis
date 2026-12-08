@@ -461,14 +461,14 @@ dependencies = [
 
 [[package]]
 name = "prisma-cli"
-version = "0.0.6"
+version = "0.1.0"
 dependencies = [
  "prisma-core",
 ]
 
 [[package]]
 name = "prisma-core"
-version = "0.0.6"
+version = "0.1.0"
 dependencies = [
  "argon2",
  "chacha20poly1305",
