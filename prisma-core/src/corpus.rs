@@ -8,9 +8,9 @@
 pub const PRODUCT: &str = "CORPUS";
 pub const PRODUCT_VERSION: &str = "0.0.2";
 
-/// Current LUMEN SOVEREIGN product stage.
-pub const STAGE: &str = "SPECTRUM";
-pub const STAGE_VERSION: &str = "0.0.3";
+/// Current LUMEN SOVEREIGN product stage (workspace tip).
+pub const STAGE: &str = "PERSONA";
+pub const STAGE_VERSION: &str = "0.0.4";
 
 /// On-disk container major version. Unchanged from Genesis 0.0.1.
 pub const WIRE_VERSION: u16 = 1;

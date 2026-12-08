@@ -7,8 +7,8 @@ Phase 0 核验与 Phase 1 Genesis 0.0.1 已完成（历史）。LUMEN SOVEREIGN 
 | Phase 0 Fundamentum | 已核对。Notion 直链仍 404；以 Hub 授权摘要与本机文档为准。 |
 | Phase 1 Prisma Genesis 0.0.1 | 宿主库、CLI、安全核心、客户机探针（侧分支）。 |
 | CORPUS 0.0.2 | 已完成（`e151e5a`）：格式冻结、三重身份、分块索引、投影哈希策略。 |
-| **SPECTRUM 0.0.3** | **已完成（本分支）**：权限边界投影、盲写、编辑提案、ADMIN≠自动 READ。 |
-| PERSONA 0.0.4 | 宿主 persona-core 0.0.2 已存在；文件主体专项未按 LUMEN 阶段重启。 |
+| SPECTRUM 0.0.3 | 已完成（`ac5d9f1`）：投影、盲写、提案、ADMIN≠自动 READ。 |
+| **PERSONA 0.0.4** | **已完成（本分支）**：`file_subject` 绑定复用 Runtime；所有者启用后一代能力。 |
 | AUTONOMIA 0.0.5 | 未开始。 |
 | CIRCULATIO 0.0.6 | 未开始。 |
 | SOVEREIGN 0.1.0 | 未开始。 |

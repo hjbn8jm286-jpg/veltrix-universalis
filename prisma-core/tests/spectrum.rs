@@ -41,8 +41,9 @@ fn open_fresh(name: &str) -> (std::path::PathBuf, Container) {
 fn stage_constants() {
     assert_eq!(PRODUCT, "SPECTRUM");
     assert_eq!(PRODUCT_VERSION, "0.0.3");
-    assert_eq!(STAGE, "SPECTRUM");
-    assert_eq!(STAGE_VERSION, "0.0.3");
+    // Workspace tip may advance; SPECTRUM product label stays for the module.
+    assert!(!STAGE.is_empty());
+    assert!(!STAGE_VERSION.is_empty());
 }
 
 #[test]
