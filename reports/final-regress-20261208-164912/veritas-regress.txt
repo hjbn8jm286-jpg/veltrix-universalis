@@ -1,0 +1,32 @@
+VERITAS_REGRESS
+ts_utc=2026-12-08T08:49:16Z
+tip=57c5aa9
+branch=lumen-sovereign
+native_vos=0
+production_clearance=false
+live_market=0
+private_memory_migrated=0
+== persona-core ==
+persona_core_passed_sum=12
+== prisma-core ==
+prisma_core_passed_sum=31
+== sovereign_pilot.sh ==
+private=可管理
+restricted=可管理
+SOVEREIGN_PILOT_OK out=/Users/dangzihao/Veltrix-Prisma/reports/sovereign-pilot-20261208-164917
+== lumen-congress build ==
+    Finished `release` profile [optimized] target(s) in 0.01s
+== real_integration (live MeetingService) ==
+RESULT|PASS|adversarial=1|meeting_token_sha256=c6ad1131a1aaca64edf14bdf0fdc02fb64a6327121349982bba7317611e6221f|runtime=LUMEN_SOVEREIGN
+meet_leave_file=PASS
+ADV_post_leave_read=DENY|http=401
+meet_end=PASS
+ADV_replay_after_end=DENY|http=403
+lumen_file=PASS|runtime=host-persona-lumen
+result=PASS
+
+real_integration=PASS
+VERITAS_REGRESS_OK
+out=/Users/dangzihao/Veltrix-Prisma/reports/veritas-regress-20261208-164916
+note=development_side_only_not_veritas_pass
+VERITAS_REGRESS_OK out=/Users/dangzihao/Veltrix-Prisma/reports/veritas-regress-20261208-164916

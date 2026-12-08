@@ -8,7 +8,7 @@
 | 工作区 | `/Users/dangzihao/Veltrix-Prisma` |
 | 分支 | `lumen-sovereign` |
 | 冻结前提交 | `aaf7cfa`（SOVEREIGN 0.1.0 隔离试点候选） |
-| 冻结提交 | 见下文「冻结记录」（本文件随证据提交更新） |
+| 冻结提交 | `57c5aa9` / `57c5aa979d755a3119dc63cbc8a5bdafae018a78` |
 | `production_clearance` | `false` |
 | `live_market` | `0` |
 | `native_vos` | `0` |
@@ -47,8 +47,10 @@
 ## 冻结记录
 
 ```
-freeze_commit=<FILLED_AFTER_COMMIT>
-freeze_short=<FILLED_AFTER_COMMIT>
-retest_attributed_to=freeze_commit
+freeze_commit=57c5aa979d755a3119dc63cbc8a5bdafae018a78
+freeze_short=57c5aa9
+retest_attributed_to=57c5aa9
+evidence_commit=<FILLED_AFTER_EVIDENCE_COMMIT>
 prior_candidate=aaf7cfa
+FINAL_REGRESS_OK=reports/final-regress-20261208-164912
 ```

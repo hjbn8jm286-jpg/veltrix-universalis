@@ -1,0 +1,55 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.05s
+     Running unittests src/lib.rs (target/debug/build/persona-core/5d5abcd91d25b8ed/out/persona_core-5d5abcd91d25b8ed)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/autonomia.rs (target/debug/build/persona-core/87cf78c732051b8b/out/autonomia-87cf78c732051b8b)
+
+running 4 tests
+test stage_autonomia ... ok
+test revoke_and_expiry_and_no_self_expand ... ok
+test standing_nonpublic_needs_owner_and_single_use_consumes ... ok
+test ceiling_and_topic_enforced_suggestion_cannot_override_deny ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/file_subject.rs (target/debug/build/persona-core/885194a32791922c/out/file_subject-885194a32791922c)
+
+running 2 tests
+test stage_is_persona_0_0_4 ... ok
+test disabled_file_subject_refuses_work_until_owner_enables ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/loop_checks.rs (target/debug/build/persona-core/18d43c984e810c6f/out/loop_checks-18d43c984e810c6f)
+
+running 4 tests
+test runtime_rejects_the_remaining_attack_cases ... ok
+test expired_session_and_rotation_close_old_use ... ok
+test bad_signature_replay_and_wrong_pid_fail ... ok
+test four_entities_finish_and_stay_revoked ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/meeting_file.rs (target/debug/build/persona-core/392363b85af66e42/out/meeting_file-392363b85af66e42)
+
+running 1 test
+test meeting_gate_happy_path_and_disabled_refuse ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/sovereign_pilot.rs (target/debug/build/persona-core/ad7fee5c0fe9714d/out/sovereign_pilot-ad7fee5c0fe9714d)
+
+running 1 test
+test sovereign_isolated_pilot_multi_vista_meeting_and_revoke ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+   Doc-tests persona_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

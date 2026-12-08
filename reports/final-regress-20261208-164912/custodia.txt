@@ -1,0 +1,13 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.04s
+     Running tests/custodia.rs (target/debug/build/prisma-core/12a53638a9d5d6fd/out/custodia-12a53638a9d5d6fd)
+
+running 6 tests
+test default_create_refuses_test_only_kdf ... ok
+test new_containers_use_a_separate_signing_wrap ... ok
+test proof_is_bound_to_the_open_container ... ok
+test tampered_generation_is_not_written_over ... ok
+test missing_auth_state_denies_current_access ... ok
+test backup_restore_keeps_a_revocation ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+

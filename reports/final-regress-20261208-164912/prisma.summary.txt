@@ -1,0 +1,2 @@
+== prisma-core (incl custodia five) ==
+prisma_core_passed_sum=31

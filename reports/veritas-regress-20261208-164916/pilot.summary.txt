@@ -1,0 +1,4 @@
+== sovereign_pilot.sh ==
+private=可管理
+restricted=可管理
+SOVEREIGN_PILOT_OK out=/Users/dangzihao/Veltrix-Prisma/reports/sovereign-pilot-20261208-164917

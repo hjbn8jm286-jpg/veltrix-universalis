@@ -1,0 +1,2 @@
+== prisma-core ==
+prisma_core_passed_sum=31

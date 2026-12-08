@@ -1,0 +1,9 @@
+FINAL_REGRESS
+freeze_commit=57c5aa979d755a3119dc63cbc8a5bdafae018a78
+freeze_short=57c5aa9
+ts_utc=2026-12-08T08:49:12Z
+production_clearance=false
+live_market=0
+native_vos=0
+private_memory_migrated=0
+git_status_porcelain_before=1

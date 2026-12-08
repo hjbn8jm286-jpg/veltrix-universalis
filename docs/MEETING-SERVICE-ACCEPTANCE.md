@@ -36,9 +36,10 @@
 
 ## 原始日志位置
 
+- 冻结提交复测：`reports/final-regress-20261208-164912/real-integration.txt`（`lumen_tip=57c5aa9`）
 - `reports/real-integration.txt`
 - Hub pilot：`~/Veltrix-Workspace/projects/prisma-lumen-pilot/evidence/real-integration/`
-- 复跑：`python3 scripts/real_integration.py`（需 MeetingService 在线）
+- 复跑：`python3 scripts/real_integration.py`（需 MeetingService 在线；结果归当前 HEAD）
 
 ## 对抗摘要
 
