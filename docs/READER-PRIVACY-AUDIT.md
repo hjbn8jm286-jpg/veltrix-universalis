@@ -1,12 +1,12 @@
 # READER-PRIVACY-AUDIT
 
 Date: 2026-12-08  
-Branch: `prisma-maxima-immortalitas`  
+Branch: `prisma-maxima-concordia`  
 Flags: `production_clearance=false` · `live_market=0`
 
 ## Scope
 
-Sovereign reader CLI + prisma-core caches/logs on a single host.
+Sovereign reader surfaces: CLI `vista` / `read` / `stream` + prisma-core caches/logs on a single host.
 
 ## `vista` / listing privacy
 
@@ -16,7 +16,15 @@ Sovereign reader CLI + prisma-core caches/logs on a single host.
 | Cross-partition enumeration | Denied without grant on partition |
 | Metadata fields (size, kind) | Exposed only when READ (or list policy) allows |
 
-Cannot hide existence of granted objects from the grantee — that is intended functionality.
+Cannot hide existence of granted objects from the grantee — intended functionality.
+
+## CONCORDIA additions (P3)
+
+| Item | Note |
+|---|---|
+| PRV2 table metadata (candidate B) | ids/flags visible on wire — **sovereign reader does not fix**; blocks Wire v2 crowning |
+| PRCP portable import | Package carries object name + partition; operator-controlled handoff |
+| `patch-cas` CLI | Does not expand listing surface; mutates CAS objects under WRITE |
 
 ## Caches
 
@@ -33,9 +41,14 @@ Cannot hide existence of granted objects from the grantee — that is intended f
 
 ## Recall limitation
 
-**Cannot recall disclosed bytes.** If user streamed plaintext to terminal or export file, revoke does not erase those copies. Document in operator docs, not a reader bug.
+**Cannot recall disclosed bytes.** Revoke does not erase terminal or export copies.
 
 ## Open items
 
-- Formal redaction audit of `tracing` hooks (if enabled in debug builds)
-- Terminal scrollback outside process control
+- Formal redaction audit of `tracing` hooks (debug builds)
+- GUI/Native scrollback and shared GPU buffers — **pending** (`VISTA-ACCEPTANCE.md`)
+- Wire v2 metadata side-channel review tied to `WIRE-V2-SELECTION-REPORT.md`
+
+## Related
+
+`SOVEREIGN-READER-SPEC.md` · `PARTITION-SECURITY-AUDIT.md`

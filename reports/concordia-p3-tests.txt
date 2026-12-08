@@ -1,0 +1,18 @@
+   Compiling prisma-core v0.1.0 (/Users/dangzihao/Veltrix-Prisma/prisma-core)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.20s
+     Running tests/concordia_p3.rs (target/debug/build/prisma-core/5efd31143e363c6e/out/concordia_p3-5efd31143e363c6e)
+
+running 10 tests
+test c10_anchor_maturity_unchanged ... ok
+test c07_dedup_cross_domain_still_denied ... ok
+test c08_lifecycle_gc_isolation_only ... ok
+test c01_v1_reader_rejects_research_prv2 ... ok
+test c02_v1_old_file_opens_on_new_reader ... ok
+test c06_portable_denies_unauthorized_export ... ok
+test c05_portable_package_self_contained_and_missing_chunk ... ok
+test c09_vista_surfaces_only_granted_partitions ... ok
+test c04_patch_cas_denied_after_revoke_on_reopen ... ok
+test c03_patch_cas_requires_write_and_keeps_integrity ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
