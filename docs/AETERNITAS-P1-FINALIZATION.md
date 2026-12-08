@@ -16,8 +16,9 @@ Accepted for **security closure and candidate freeze**. Scope not expanded into 
 | Item | Value |
 |---|---|
 | Branch | `prisma-maxima-aeternitas` |
-| Feature commit | *(this freeze commit)* |
-| Re-verify on tip | required after commit; logs under `reports/` |
+| Feature / freeze commit | `ec05d89f1c30ad819c8da4074496b3ecbc8e1495` |
+| Parent / MAXIMA base | `b7fd29c85ccd78e64bd93e381c4f9fd21bf0376a` |
+| Re-verify log | `reports/aeternitas-sigillum-reverify.txt` (on fixed tip) |
 | Dependency pin for others | remain on `57c5aa9` |
 
 ## P1 security closures

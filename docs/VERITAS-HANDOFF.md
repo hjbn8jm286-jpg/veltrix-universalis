@@ -5,6 +5,7 @@
 | Field | Value |
 |---|---|
 | Branch | `prisma-maxima-aeternitas` |
+| Candidate commit | `ec05d89f1c30ad819c8da4074496b3ecbc8e1495` |
 | Prior Hub | `#345` |
 | Dependents freeze | `57c5aa9` (unchanged) |
 | Base | `b7fd29c` |
