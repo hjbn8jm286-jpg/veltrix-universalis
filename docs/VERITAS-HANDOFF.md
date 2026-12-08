@@ -12,7 +12,7 @@
 |---|---|
 | 冻结前提交 | `aaf7cfa` Deliver SOVEREIGN 0.1.0 isolated pilot candidate |
 | 冻结提交 | `57c5aa979d755a3119dc63cbc8a5bdafae018a78`（`57c5aa9`） |
-| 证据提交（复测归因） | 本交接后续证据提交（见 `docs/SOVEREIGN-FINALIZATION.md`） |
+| 证据提交（复测归因） | `8b1f049e8282c84a4708c9b56cc3cec5b55f8149`（`8b1f049`）；指针提交 `a0c1299` |
 
 ```sh
 git -C /Users/dangzihao/Veltrix-Prisma rev-parse HEAD
