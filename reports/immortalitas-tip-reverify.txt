@@ -1,0 +1,86 @@
+=== REVERIFY TIP 89261ed4093505b03092bda83b0bd06cd4f392d0 ===
+   Compiling prisma-core v0.1.0 (/Users/dangzihao/Veltrix-Prisma/prisma-core)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.47s
+     Running unittests src/lib.rs (target/debug/build/prisma-core/0834d82dedd25780/out/prisma_core-0834d82dedd25780)
+
+running 18 tests
+test partition_model::tests::grant_does_not_expand_sibling_partition ... ok
+test cas_lifecycle::tests::gc_requires_isolation_flag ... ok
+test pbe::tests::null_bool_and_uint_are_canonical ... ok
+test cas_dedup::tests::cross_domain_reuse_denied ... ok
+test pbe::tests::map_order_does_not_change_bytes ... ok
+test cas_portable::tests::package_round_trip_and_missing_chunk ... ok
+test trusted_anchor::tests::design_witness_monotonic ... ok
+test trusted_anchor::tests::maturity_labels ... ok
+test pbe::tests::rejects_duplicate_unsorted_unknown_and_deep_input ... ok
+test wire_v2::candidate_a::tests::rejects_wrong_count ... ok
+test wire_v2::candidate_a::tests::round_trip_fixed_five ... ok
+test wire_v2::candidate_b::tests::duplicate_id_rejected ... ok
+test wire_v2::codec::tests::length_mismatch_rejected ... ok
+test wire_v2::candidate_c::tests::round_trip_layered ... ok
+test wire_v2::candidate_b::tests::round_trip_extensible ... ok
+test wire_v2::tests::magic_gate ... ok
+test wire_v2::fuzz::tests::fuzz_probes_do_not_panic ... ok
+test cas_incremental::tests::reuses_unchanged_prefix_chunks ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/aeternitas_cas_integrity.rs (target/debug/build/prisma-core/35e0de1dc51a3dda/out/aeternitas_cas_integrity-35e0de1dc51a3dda)
+
+running 12 tests
+test i07_duplicate_chunk_ref_detected_via_length_or_hash ... ok
+test i10_old_chunk_replay_without_manifest_update_ignored ... ok
+test i06_chunk_order_swap_fails_logical_hash ... ok
+test i03_manifest_tamper_fails_open_or_read ... ok
+test i11_logical_length_mismatch_fails ... ok
+test i05_missing_chunk_fails_read ... ok
+test i08_cross_object_chunk_swap_fails ... ok
+test i04_chunk_content_tamper_fails_read ... ok
+test i12_invalid_manifest_reference_fails ... ok
+test i09_cross_partition_chunk_fails_aad ... ok
+test i02_chunked_reopen_ok ... ok
+test i01_cas_reopen_ok ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+
+     Running tests/aeternitas_sigillum_security.rs (target/debug/build/prisma-core/664f32013003afe4/out/aeternitas_sigillum_security-664f32013003afe4)
+
+running 10 tests
+test require_hwm_persisted_flag_not_caller_opt_in ... ok
+test cas_chunks_without_manifest_commit_do_not_appear_as_objects ... ok
+test require_hwm_corrupt_denies ... ok
+test require_hwm_missing_denies ... ok
+test stream_requires_partition_read ... ok
+test old_container_cannot_overwrite_new_auth_witness ... ok
+test regrant_only_by_holder_with_grant_right ... ok
+test stream_denied_after_revoke_on_reopen ... ok
+test require_hwm_foreign_denies ... ok
+test stale_auth_cannot_clear_tombstones ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+
+     Running tests/immortalitas_p2a_wire.rs (target/debug/build/prisma-core/f7d88f26df1aae05/out/immortalitas_p2a_wire-f7d88f26df1aae05)
+
+running 3 tests
+test production_v1_path_rejects_research_magic ... ok
+test bounded_fuzz_rejects ... ok
+test three_candidates_round_trip_isolated ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/immortalitas_p2b_cas.rs (target/debug/build/prisma-core/f410d2d27c49ef8e/out/immortalitas_p2b_cas-f410d2d27c49ef8e)
+
+running 2 tests
+test portable_package_round_trip_and_incomplete_reject ... ok
+test patch_cas_reuses_unchanged_chunks ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests/immortalitas_p2cd.rs (target/debug/build/prisma-core/8bb9e169e7691347/out/immortalitas_p2cd-8bb9e169e7691347)
+
+running 2 tests
+test hardware_anchor_is_model_only ... ok
+test wire_architectures_named_without_winner ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
