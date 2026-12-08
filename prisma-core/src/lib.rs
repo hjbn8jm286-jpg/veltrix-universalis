@@ -10,6 +10,10 @@ extern crate alloc;
 
 pub mod access;
 pub mod blind;
+pub mod cas_dedup;
+pub mod cas_incremental;
+pub mod cas_lifecycle;
+pub mod cas_portable;
 pub mod chunk;
 pub mod chunk_store;
 pub mod circulatio;
@@ -20,13 +24,16 @@ pub mod error;
 pub mod highwater;
 pub mod identity;
 pub mod index;
+pub mod partition_model;
 pub mod proposal;
 pub mod spectrum;
+pub mod trusted_anchor;
 pub mod vid;
 pub mod object;
 pub mod pbe;
 pub mod portable;
 pub mod seal;
+pub mod wire_v2;
 pub mod witness;
 pub mod zone;
 
