@@ -3,6 +3,7 @@
 *.prsm
 *.prsm.tmp
 *.prsm.bak
+*.prsm.auth
 
 /vos-guest/
 /vos-guest-pre-memoria/
