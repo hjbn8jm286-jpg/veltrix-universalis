@@ -11,11 +11,13 @@ extern crate alloc;
 pub mod access;
 pub mod blind;
 pub mod chunk;
+pub mod chunk_store;
 pub mod circulatio;
 pub mod corpus;
 #[cfg(feature = "std")]
 pub mod container;
 pub mod error;
+pub mod highwater;
 pub mod identity;
 pub mod index;
 pub mod proposal;
@@ -26,6 +28,7 @@ pub mod pbe;
 pub mod portable;
 pub mod seal;
 pub mod witness;
+pub mod zone;
 
 pub use access::{
     Grant, ADMIN, APPEND, CREATE, DELETE, GRANT, OWNER_RIGHTS, READ, REVOKE, WRITE,

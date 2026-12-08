@@ -4,6 +4,7 @@
 *.prsm.tmp
 *.prsm.bak
 *.prsm.auth
+*.prsm.hwm
 /reports/sovereign-pilot-*/
 
 /vos-guest/

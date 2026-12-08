@@ -103,7 +103,18 @@ pub fn create<'a>(
     frame.extend_from_slice(&sig);
     let tag = seal::mac(&master, &frame)?;
     frame.extend_from_slice(&tag);
-    let auth = crate::witness::encode(&master, &container_id, 1, &[])?;
+    let mut container_mac = [0u8; 32];
+    if frame.len() >= 32 {
+        container_mac.copy_from_slice(&frame[frame.len() - 32..]);
+    }
+    let auth = crate::witness::encode_pair(
+        &master,
+        &container_id,
+        1,
+        &[],
+        Some(&container_mac),
+        1,
+    )?;
     seal::wipe(&mut master);
     seal::wipe(&mut seed);
     Ok(Built { container: frame, auth })
@@ -140,13 +151,24 @@ pub fn read_named(
             seal::wipe(&mut master);
             return Err(Error::Denied);
         }
-        let (auth_generation, revocations) = crate::witness::decode(auth, &master, &container_id)?;
+        let decoded = crate::witness::decode_full(auth, &master, &container_id)?;
         let body_generation = optional_uint(&value, "auth_generation")?.unwrap_or(generation);
-        if auth_generation < body_generation {
+        if decoded.generation < body_generation {
             seal::wipe(&mut master);
             return Err(Error::Denied);
         }
-        crate::witness::restrict(&mut grants, &revocations);
+        let mut container_mac = [0u8; 32];
+        if bytes.len() >= 32 {
+            container_mac.copy_from_slice(&bytes[bytes.len() - 32..]);
+        }
+        match crate::witness::pair_check(&decoded, &container_mac, generation) {
+            crate::witness::PairCheck::BoundOk | crate::witness::PairCheck::AuthForward => {}
+            crate::witness::PairCheck::StaleAuth => {
+                seal::wipe(&mut master);
+                return Err(Error::Integrity);
+            }
+        }
+        crate::witness::restrict(&mut grants, &decoded.revocations);
     }
     access::require(&grants, subject, partition, access::READ)?;
     let Value::Array(parts) = field(&value, "partitions")? else {

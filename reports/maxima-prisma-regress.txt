@@ -1,0 +1,110 @@
+   Compiling prisma-core v0.1.0 (/Users/dangzihao/Veltrix-Prisma/prisma-core)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.08s
+     Running unittests src/lib.rs (target/debug/build/prisma-core/0834d82dedd25780/out/prisma_core-0834d82dedd25780)
+
+running 3 tests
+test pbe::tests::null_bool_and_uint_are_canonical ... ok
+test pbe::tests::map_order_does_not_change_bytes ... ok
+test pbe::tests::rejects_duplicate_unsorted_unknown_and_deep_input ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/adversarial.rs (target/debug/build/prisma-core/f5c19aadda098bea/out/adversarial-f5c19aadda098bea)
+
+running 5 tests
+test hostile_parser_inputs_do_not_panic ... ok
+test rejects_test_kdf_without_explicit_policy_and_unknown_id ... ok
+test tamper_wrong_key_and_rights ... ok
+test append_does_not_grant_rename_and_revoke_hides_new_reads ... ok
+test deploy_candidate_roundtrip_and_class_refusal ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.42s
+
+     Running tests/circulatio.rs (target/debug/build/prisma-core/c27df83fef72caff/out/circulatio-c27df83fef72caff)
+
+running 2 tests
+test circulatio_stage_and_local_open ... ok
+test transfer_manifest_round_trip_and_chunk_verify ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/corpus.rs (target/debug/build/prisma-core/45e8eef3d03efbd9/out/corpus-45e8eef3d03efbd9)
+
+running 5 tests
+test product_stage_keeps_wire_version_one ... ok
+test identity_triple_roles_stay_distinct ... ok
+test chunk_manifest_round_trip_and_random_read ... ok
+test container_chunked_import_read_and_index ... ok
+test genesis_raw_path_still_used_below_auto_threshold ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/custodia.rs (target/debug/build/prisma-core/12a53638a9d5d6fd/out/custodia-12a53638a9d5d6fd)
+
+running 6 tests
+test default_create_refuses_test_only_kdf ... ok
+test new_containers_use_a_separate_signing_wrap ... ok
+test tampered_generation_is_not_written_over ... ok
+test proof_is_bound_to_the_open_container ... ok
+test missing_auth_state_denies_current_access ... ok
+test backup_restore_keeps_a_revocation ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+
+     Running tests/genesis.rs (target/debug/build/prisma-core/b6916900a889c6ad/out/genesis-b6916900a889c6ad)
+
+running 3 tests
+test encoding_size_against_common_containers ... ok
+test portable_container_opens_on_the_host ... ok
+test partitions_rights_recovery_and_raw_bytes ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+     Running tests/maxima_pair_seal.rs (target/debug/build/prisma-core/c8a12ba0efc9bd5f/out/maxima_pair_seal-c8a12ba0efc9bd5f)
+
+running 5 tests
+test asymmetric_auth_rollback_is_rejected ... ok
+test paired_rollback_without_hwm_still_opens_document_limit ... ok
+test asymmetric_container_rollback_with_newer_auth_is_auth_forward ... ok
+test grant_still_works_under_pair_seal ... ok
+test paired_rollback_denied_with_retained_hwm ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests/maxima_zones_cas.rs (target/debug/build/prisma-core/d8890b34fb38301c/out/maxima_zones_cas-d8890b34fb38301c)
+
+running 6 tests
+test zone_visibility_respects_partition_rights ... ok
+test five_zones_map_onto_three_partitions ... ok
+test cas_detects_bit_flip_in_stored_chunk ... ok
+test dir_cas_persists ... ok
+test cas_round_trip_and_missing_chunk ... ok
+test cas_logical_size_may_exceed_single_pbe_object ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.65s
+
+     Running tests/spectrum.rs (target/debug/build/prisma-core/43cf2f9e977b66c2/out/spectrum-43cf2f9e977b66c2)
+
+running 5 tests
+test admin_alone_does_not_imply_read ... ok
+test stage_constants ... ok
+test blind_append_rejects_history_read_and_duplicates ... ok
+test projection_omits_unauthorized_partitions ... ok
+test proposal_requires_approval_and_detects_stale_base ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests/vid.rs (target/debug/build/prisma-core/cc396585d89b1a3d/out/vid-cc396585d89b1a3d)
+
+running 2 tests
+test a_valid_proof_does_not_add_rights ... ok
+test possession_is_required_and_revocation_closes_later_use ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests prisma_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

@@ -752,8 +752,10 @@ impl Container {
         signed.extend_from_slice(&tag);
         write_atomic(&self.path, &signed, budget)?;
         self.loaded_generation = self.generation;
+        let file_mac = container_file_mac(&signed)?;
         if self.key_schedule >= 2 {
-            write_auth(self)?;
+            write_auth(self, &file_mac)?;
+            write_highwater(self, &file_mac)?;
         }
         Ok(())
     }
@@ -911,9 +913,48 @@ impl Container {
             }
         }
         apply_revocations(&mut grants, &revocations);
+        let file_mac = container_file_mac(&bytes)?;
         let (auth_generation, auth_trusted, revocations) = if key_schedule >= 2 {
             match read_auth(&auth_path(path), &master, &container_id) {
                 Ok(state) => {
+                    let decoded = crate::witness::DecodedAuth {
+                        version: state.version,
+                        generation: state.generation,
+                        revocations: state
+                            .revocations
+                            .iter()
+                            .map(|rev| crate::witness::Revocation {
+                                subject: rev.subject.clone(),
+                                partition: rev.partition.clone(),
+                                rights: rev.rights,
+                            })
+                            .collect(),
+                        container_mac: state.container_mac,
+                        bound_generation: state.bound_generation,
+                    };
+                    let pair = crate::witness::pair_check(&decoded, &file_mac, generation);
+                    let auth_forward = match pair {
+                        crate::witness::PairCheck::BoundOk => false,
+                        crate::witness::PairCheck::AuthForward => true,
+                        crate::witness::PairCheck::StaleAuth => return Err(Error::Integrity),
+                    };
+                    let hwm_file = hwm_path(path);
+                    if hwm_file.exists() {
+                        let hwm_bytes = fs::read(&hwm_file).map_err(|e| Error::Io(e.to_string()))?;
+                        let mark = crate::highwater::HighWater::decode(
+                            &hwm_bytes,
+                            &master,
+                            &container_id,
+                        )?;
+                        if !mark.admits_ex(
+                            generation,
+                            state.generation.max(auth_generation),
+                            &file_mac,
+                            auth_forward,
+                        ) {
+                            return Err(Error::Denied);
+                        }
+                    }
                     let mut merged = revocations;
                     merged.extend(state.revocations);
                     apply_revocations(&mut grants, &merged);
@@ -1300,9 +1341,27 @@ fn auth_path(path: &Path) -> PathBuf {
     PathBuf::from(os)
 }
 
+fn hwm_path(path: &Path) -> PathBuf {
+    let mut os = path.as_os_str().to_os_string();
+    os.push(".hwm");
+    PathBuf::from(os)
+}
+
+fn container_file_mac(bytes: &[u8]) -> Result<[u8; 32]> {
+    if bytes.len() < 32 {
+        return Err(Error::Truncated);
+    }
+    let mut mac = [0u8; 32];
+    mac.copy_from_slice(&bytes[bytes.len() - 32..]);
+    Ok(mac)
+}
+
 struct AuthState {
     generation: u64,
     revocations: Vec<Revocation>,
+    container_mac: [u8; 32],
+    bound_generation: u64,
+    version: u16,
 }
 
 fn optional_field<'a>(value: &'a Value, key: &str) -> Option<&'a Value> {
@@ -1341,7 +1400,7 @@ fn apply_revocations(grants: &mut [Grant], revocations: &[Revocation]) {
     }
 }
 
-fn write_auth(container: &Container) -> Result<()> {
+fn write_auth(container: &Container, container_mac: &[u8; 32]) -> Result<()> {
     let revocations: Vec<crate::witness::Revocation> = container
         .revocations
         .iter()
@@ -1351,21 +1410,36 @@ fn write_auth(container: &Container) -> Result<()> {
             rights: rev.rights,
         })
         .collect();
-    let bytes = crate::witness::encode(
+    let bytes = crate::witness::encode_pair(
         &container.master,
         &container.container_id,
         container.auth_generation,
         &revocations,
+        Some(container_mac),
+        container.generation,
     )?;
     fs::write(auth_path(&container.path), bytes).map_err(|err| Error::Io(err.to_string()))
 }
 
+fn write_highwater(container: &Container, container_mac: &[u8; 32]) -> Result<()> {
+    let path = hwm_path(&container.path);
+    let mark = crate::highwater::HighWater {
+        container_id: container.container_id,
+        generation: container.generation,
+        auth_generation: container.auth_generation,
+        container_mac: *container_mac,
+    };
+    let bytes = mark.encode(&container.master)?;
+    fs::write(path, bytes).map_err(|err| Error::Io(err.to_string()))
+}
+
 fn read_auth(path: &Path, master: &[u8; 32], container_id: &[u8; 16]) -> Result<AuthState> {
     let bytes = fs::read(path).map_err(|_| Error::NotFound)?;
-    let (generation, revocations) = crate::witness::decode(&bytes, master, container_id)?;
+    let decoded = crate::witness::decode_full(&bytes, master, container_id)?;
     Ok(AuthState {
-        generation,
-        revocations: revocations
+        generation: decoded.generation,
+        revocations: decoded
+            .revocations
             .into_iter()
             .map(|rev| Revocation {
                 subject: rev.subject,
@@ -1373,5 +1447,8 @@ fn read_auth(path: &Path, master: &[u8; 32], container_id: &[u8; 16]) -> Result<
                 rights: rev.rights,
             })
             .collect(),
+        container_mac: decoded.container_mac,
+        bound_generation: decoded.bound_generation,
+        version: decoded.version,
     })
 }
