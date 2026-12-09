@@ -30,6 +30,10 @@ pub enum Architecture {
     LayeredSovereignEnvelope,
 }
 
+/// CONDITIONAL research default (CONCORDIA/TRANSITUS). Not a production crowning.
+/// Production remains Wire v1 until VERITAS + founder promote a standard.
+pub const SELECTED_RESEARCH_DEFAULT: Architecture = Architecture::ExtensiblePartitionTable;
+
 impl Architecture {
     pub fn as_str(self) -> &'static str {
         match self {

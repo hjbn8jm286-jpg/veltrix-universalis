@@ -6,8 +6,7 @@
 //! as unchecked. `verify` requires the password.
 
 use std::collections::BTreeMap;
-use std::fs::{self, File};
-use std::io::Write;
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
@@ -68,6 +67,8 @@ pub struct Container {
     blind_log: Vec<BlindLogEntry>,
     /// AETERNITAS: when true, missing/corrupt `.hwm` denies open (no silent downgrade).
     require_highwater: bool,
+    /// Optional independent witness file path (outside container dir recommended).
+    external_witness_path: Option<PathBuf>,
 }
 
 impl Drop for Container {
@@ -165,11 +166,24 @@ impl Container {
             proposals: Vec::new(),
             blind_log: Vec::new(),
             require_highwater: false,
+            external_witness_path: None,
         };
         container.generation = 1;
         container.write_file(None, false)?;
         container.loaded_generation = 1;
         Ok(container)
+    }
+
+    /// Bind an independent witness file (Host Implemented — not hardware).
+    /// Prefer a path on another volume so triad rollback cannot erase the mark.
+    pub fn enable_external_witness(&mut self, witness_path: &Path) -> Result<()> {
+        self.require_current_auth()?;
+        self.external_witness_path = Some(witness_path.to_path_buf());
+        self.write_file(None, false)
+    }
+
+    pub fn external_witness_path(&self) -> Option<&Path> {
+        self.external_witness_path.as_deref()
     }
 
     pub fn open(path: &Path, password: &[u8]) -> Result<Self> {
@@ -1047,15 +1061,47 @@ impl Container {
         push_frame(&mut signed, self.kdf_id, &self.salt, &body, &sig);
         let tag = seal::mac(&self.master, &signed)?;
         signed.extend_from_slice(&tag);
-        // Commit point 1: durable `.prsm` (tmp sync + rename + parent sync).
-        write_atomic(&self.path, &signed, budget)?;
-        self.loaded_generation = self.generation;
         let file_mac = container_file_mac(&signed)?;
         if self.key_schedule >= 2 {
-            // Commit points 2–3: separate durable files — NOT one atomic triad.
-            // Failure after point 1 leaves advanced container with stale sidecar(s).
-            write_auth(self, &file_mac)?;
-            write_highwater(self, &file_mac)?;
+            let auth_bytes = encode_auth_bytes(self, &file_mac)?;
+            let hwm_bytes = encode_hwm_bytes(self, &file_mac)?;
+            let mut journal = crate::commit_journal::CommitJournal {
+                container_id: self.container_id,
+                generation: self.generation,
+                auth_generation: self.auth_generation,
+                container_mac: file_mac,
+                auth_bytes: auth_bytes.clone(),
+                hwm_bytes: hwm_bytes.clone(),
+                stage: crate::commit_journal::Stage::Prepared,
+            };
+            write_journal(&self.path, &self.master, &journal)?;
+            write_atomic(&self.path, &signed, budget)?;
+            self.loaded_generation = self.generation;
+            journal.stage = crate::commit_journal::Stage::PrsmDone;
+            write_journal(&self.path, &self.master, &journal)?;
+            crate::durable::write_durable(&auth_path(&self.path), &auth_bytes, None)?;
+            journal.stage = crate::commit_journal::Stage::AuthDone;
+            write_journal(&self.path, &self.master, &journal)?;
+            crate::durable::write_durable(&hwm_path(&self.path), &hwm_bytes, None)?;
+            journal.stage = crate::commit_journal::Stage::Committed;
+            write_journal(&self.path, &self.master, &journal)?;
+            clear_journal(&self.path)?;
+            if let Some(wpath) = &self.external_witness_path {
+                let mark = crate::highwater::HighWater {
+                    container_id: self.container_id,
+                    generation: self.generation,
+                    auth_generation: self.auth_generation,
+                    container_mac: file_mac,
+                };
+                let witness = crate::external_witness::FileWitness {
+                    path: wpath.display().to_string(),
+                    mark,
+                };
+                witness.store(&self.master)?;
+            }
+        } else {
+            write_atomic(&self.path, &signed, budget)?;
+            self.loaded_generation = self.generation;
         }
         Ok(())
     }
@@ -1123,6 +1169,13 @@ impl Container {
             ("auth_generation", Value::Uint(self.auth_generation)),
             ("blind_log", Value::Array(blind_log)),
             ("container_id", Value::Bytes(self.container_id.to_vec())),
+            (
+                "external_witness",
+                match &self.external_witness_path {
+                    Some(p) => Value::Text(p.display().to_string()),
+                    None => Value::Null,
+                },
+            ),
             ("generation", Value::Uint(self.generation)),
             ("grants", Value::Array(grants)),
             ("key_schedule", Value::Uint(u64::from(self.key_schedule))),
@@ -1154,6 +1207,8 @@ impl Container {
         let key_schedule = optional_uint(&value, "key_schedule")?.unwrap_or(1) as u8;
         let auth_generation = optional_uint(&value, "auth_generation")?.unwrap_or(generation);
         let container_id = optional_id(&value, "container_id")?;
+        // Complete interrupted multi-file publish before PairSeal/HWM checks.
+        recover_incomplete_commit(path, &master, &container_id)?;
         let signing = unwrap_signing(&master, &value, key_schedule)?;
         let mut partitions = BTreeMap::new();
         let Value::Array(part_values) = field(&value, "partitions")? else {
@@ -1262,6 +1317,24 @@ impl Container {
                     } else if require_hw {
                         return Err(Error::Denied);
                     }
+                    if let Some(Value::Text(wpath)) = optional_field(&value, "external_witness") {
+                        if !wpath.is_empty() {
+                            let witness = crate::external_witness::FileWitness::load(
+                                Path::new(wpath),
+                                &master,
+                                &container_id,
+                            )?;
+                            let observed = crate::trusted_anchor::AnchorState {
+                                container_id,
+                                generation,
+                                auth_generation: state.generation.max(auth_generation),
+                                digest: file_mac,
+                            };
+                            if !crate::trusted_anchor::TrustedAnchor::admits(&witness, &observed) {
+                                return Err(Error::Denied);
+                            }
+                        }
+                    }
                     let mut merged = revocations;
                     merged.extend(state.revocations);
                     apply_revocations(&mut grants, &merged);
@@ -1303,6 +1376,11 @@ impl Container {
             None => false,
             Some(_) => return Err(Error::BadLength),
         };
+        let external_witness_path = match optional_field(&value, "external_witness") {
+            Some(Value::Text(p)) if !p.is_empty() => Some(PathBuf::from(p)),
+            Some(Value::Null) | None => None,
+            Some(_) => return Err(Error::BadLength),
+        };
         Ok(Self {
             path: path.to_path_buf(),
             master,
@@ -1322,6 +1400,7 @@ impl Container {
             proposals,
             blind_log,
             require_highwater,
+            external_witness_path,
         })
     }
 }
@@ -1362,48 +1441,11 @@ pub fn recover_policy(path: &Path, password: &[u8], policy: seal::OpenPolicy) ->
     Ok(())
 }
 
-/// Host durable single-file replace: tmp → `sync_all` → rename → best-effort parent sync.
+/// Host durable single-file replace (see `durable::write_durable`).
 ///
-/// TRANSITUS: strengthens per-file durability. Does **not** provide multi-file
-/// atomicity across `.prsm` / `.auth` / `.hwm` / `.cas`.
+/// Does **not** alone provide multi-file atomicity; pair with commit journal.
 pub fn write_atomic(path: &Path, bytes: &[u8], budget: Option<usize>) -> Result<()> {
-    write_durable(path, bytes, budget)
-}
-
-fn write_durable(path: &Path, bytes: &[u8], budget: Option<usize>) -> Result<()> {
-    if let Some(limit) = budget {
-        if bytes.len() > limit {
-            return Err(Error::DiskFull);
-        }
-    }
-    let tmp = temp_path(path);
-    {
-        let mut file = File::create(&tmp).map_err(|e| Error::Io(e.to_string()))?;
-        file.write_all(bytes).map_err(|e| Error::Io(e.to_string()))?;
-        file.sync_all().map_err(|e| Error::Io(e.to_string()))?;
-    }
-    if path.exists() {
-        let bak = backup_path(path);
-        let _ = fs::remove_file(&bak);
-        fs::rename(path, &bak).map_err(|e| Error::Io(e.to_string()))?;
-    }
-    fs::rename(&tmp, path).map_err(|e| Error::Io(e.to_string()))?;
-    sync_parent_dir(path)?;
-    Ok(())
-}
-
-/// Best-effort directory durability after rename (Host only; not device FLUSH).
-fn sync_parent_dir(path: &Path) -> Result<()> {
-    let Some(parent) = path.parent() else {
-        return Ok(());
-    };
-    if parent.as_os_str().is_empty() {
-        return Ok(());
-    }
-    // Opening "." / missing parent is an Io error — surface it.
-    let dir = File::open(parent).map_err(|e| Error::Io(e.to_string()))?;
-    dir.sync_all().map_err(|e| Error::Io(e.to_string()))?;
-    Ok(())
+    crate::durable::write_durable(path, bytes, budget)
 }
 
 fn password_opens(bytes: &[u8], password: &[u8], policy: seal::OpenPolicy) -> bool {
@@ -1747,7 +1789,7 @@ fn apply_revocations(grants: &mut [Grant], revocations: &[Revocation]) {
     }
 }
 
-fn write_auth(container: &Container, container_mac: &[u8; 32]) -> Result<()> {
+fn encode_auth_bytes(container: &Container, container_mac: &[u8; 32]) -> Result<Vec<u8>> {
     let revocations: Vec<crate::witness::Revocation> = container
         .revocations
         .iter()
@@ -1757,28 +1799,67 @@ fn write_auth(container: &Container, container_mac: &[u8; 32]) -> Result<()> {
             rights: rev.rights,
         })
         .collect();
-    let bytes = crate::witness::encode_pair(
+    crate::witness::encode_pair(
         &container.master,
         &container.container_id,
         container.auth_generation,
         &revocations,
         Some(container_mac),
         container.generation,
-    )?;
-    // TRANSITUS: durable replace — still a separate file from `.prsm` / `.hwm`.
-    write_durable(&auth_path(&container.path), &bytes, None)
+    )
 }
 
-fn write_highwater(container: &Container, container_mac: &[u8; 32]) -> Result<()> {
-    let path = hwm_path(&container.path);
+fn encode_hwm_bytes(container: &Container, container_mac: &[u8; 32]) -> Result<Vec<u8>> {
     let mark = crate::highwater::HighWater {
         container_id: container.container_id,
         generation: container.generation,
         auth_generation: container.auth_generation,
         container_mac: *container_mac,
     };
-    let bytes = mark.encode(&container.master)?;
-    write_durable(&path, &bytes, None)
+    mark.encode(&container.master)
+}
+
+fn recover_incomplete_commit(path: &Path, master: &[u8; 32], container_id: &[u8; 16]) -> Result<()> {
+    let jp = journal_path(path);
+    if !jp.exists() {
+        return Ok(());
+    }
+    let bytes = fs::read(&jp).map_err(|e| Error::Io(e.to_string()))?;
+    let journal = crate::commit_journal::CommitJournal::decode(&bytes, master, container_id)?;
+    match journal.stage {
+        crate::commit_journal::Stage::Committed => clear_journal(path)?,
+        crate::commit_journal::Stage::Prepared => {
+            // Nothing published yet — drop journal; prior generation remains.
+            clear_journal(path)?;
+        }
+        crate::commit_journal::Stage::PrsmDone | crate::commit_journal::Stage::AuthDone => {
+            // Complete missing sidecars from authenticated journal payloads.
+            crate::durable::write_durable(&auth_path(path), &journal.auth_bytes, None)?;
+            crate::durable::write_durable(&hwm_path(path), &journal.hwm_bytes, None)?;
+            clear_journal(path)?;
+        }
+    }
+    Ok(())
+}
+
+fn journal_path(path: &Path) -> PathBuf {
+    let mut os = path.as_os_str().to_os_string();
+    os.push(".txn");
+    PathBuf::from(os)
+}
+
+fn write_journal(path: &Path, master: &[u8; 32], journal: &crate::commit_journal::CommitJournal) -> Result<()> {
+    let bytes = journal.encode(master)?;
+    crate::durable::write_durable(&journal_path(path), &bytes, None)
+}
+
+fn clear_journal(path: &Path) -> Result<()> {
+    let p = journal_path(path);
+    if p.exists() {
+        fs::remove_file(&p).map_err(|e| Error::Io(e.to_string()))?;
+        let _ = crate::durable::sync_parent_dir(&p);
+    }
+    Ok(())
 }
 
 fn read_auth(path: &Path, master: &[u8; 32], container_id: &[u8; 16]) -> Result<AuthState> {

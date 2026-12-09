@@ -10,7 +10,7 @@ fn hardware_anchor_is_model_only() {
     );
     assert_eq!(
         AnchorKind::IndependentMonotonicWitness.maturity(),
-        Maturity::Design
+        Maturity::Implemented
     );
     assert_eq!(AnchorKind::LocalHighWater.maturity(), Maturity::Implemented);
 }

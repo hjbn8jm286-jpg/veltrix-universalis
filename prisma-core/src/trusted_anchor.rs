@@ -28,7 +28,8 @@ impl AnchorKind {
     pub fn maturity(self) -> Maturity {
         match self {
             Self::LocalHighWater => Maturity::Implemented,
-            Self::IndependentMonotonicWitness => Maturity::Design,
+            // FileWitness (external path) is Host-Implemented; hardware remains MODEL_ONLY.
+            Self::IndependentMonotonicWitness => Maturity::Implemented,
             Self::HardwareBackedMonotonic => Maturity::ModelOnly,
         }
     }
@@ -140,8 +141,9 @@ mod tests {
         );
         assert_eq!(
             AnchorKind::IndependentMonotonicWitness.maturity(),
-            Maturity::Design
+            Maturity::Implemented
         );
+        assert_eq!(AnchorKind::LocalHighWater.maturity(), Maturity::Implemented);
     }
 
     #[test]

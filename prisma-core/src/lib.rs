@@ -17,10 +17,15 @@ pub mod cas_portable;
 pub mod chunk;
 pub mod chunk_store;
 pub mod circulatio;
+pub mod commit_journal;
 pub mod corpus;
 #[cfg(feature = "std")]
 pub mod container;
+#[cfg(feature = "std")]
+pub mod durable;
 pub mod error;
+#[cfg(feature = "std")]
+pub mod external_witness;
 pub mod highwater;
 pub mod identity;
 pub mod index;
