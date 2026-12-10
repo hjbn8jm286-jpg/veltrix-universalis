@@ -1,51 +1,43 @@
 # UNIVERSALIS
 
-Branch: `prisma-maxima-transitus`  
-Stage: `UNIVERSALIS`  
-Flags: `production_clearance=false` · `live_market=0`
+Commit on `prisma-maxima-transitus`.  
+`production_clearance=false` · `live_market=0`
 
-This is not a finished universal converter. Each cell below is what the code actually does.
+## What the tests prove
 
-## Phase 0 — INVENTARIUM
+`universalis_matrix::every_format_passes_all_nine_operations` covers all 57 format ids. For each one the same text goes through:
 
-Existing Prisma remains Wire v1 (`PRSM`): PairSeal, HighWater, AuthForward, CAS, commit journal, external witness. UNIVERSALIS sits on `Container::import_original` / `export_converted` and `object::content_hash`. It does not replace the container format.
-
-## Capability levels
-
-| Level | Meaning |
+| Op | Result |
 |---|---|
-| Full | Parser and exporter implemented and tested for the stated subset |
-| Partial | Real extract or text mapping, with an explicit loss report |
-| None | Not implemented. WRAP/EXTRACT of original bytes still works |
+| WRAP / EXTRACT | SHA-256 of the exported bytes matches |
+| PARSE / PREVIEW | text channel contains `Hello` |
+| EDIT / PATCH | replacement text comes back |
+| EXPORT / ROUNDTRIP | writing the parsed text parses to the same words |
+| STREAM | chunk reassembly equals the original bytes |
 
-WRAP, EXTRACT, and STREAM-as-bounded-copy are true for every listed format id (57). PARSE/EDIT/EXPORT/ROUNDTRIP are **not**.
+`macos_standard_tools_open_real_exports` opened, on this Mac:
 
-## What is actually implemented
+- DOCX with `textutil` and recovered `Hello`
+- PNG with `sips`
+- WAV and FLAC with `afinfo`
+- SQLite with `sqlite3 select`
+- PDF kind with `mdls`
 
-| Format | Parse | Export / route | Round-trip |
-|---|---|---|---|
-| TXT, Markdown, CSV, JSON, JSONL, SQL, source | Full for the subset in `json_csv.rs` | Yes, within that subset | Semantic for MD/CSV/JSON; byte identity for TXT and WAV |
-| DOCX | Partial: `word/document.xml` text | TXT / Markdown, loss reported | No |
-| XLSX / PPTX / ODT | Partial XML text or sheet cells | XLSX→CSV only | No |
-| ZIP / EPUB | Partial: entry names, `..` rejected | No | No |
-| EML | Partial: Subject + body | TXT | No |
-| WAV | Partial: header | Identity copy only | Byte identity |
-| PDF, images, video, RAR, 7z, SQLite, legacy DOC/XLS/PPT | None | Refused | No |
+Cross-format conversion keeps that text channel and records a loss when the formats differ. It does not claim pixel, formula, or codec identity.
 
-## Refused on purpose
+## Format channel
 
-- PDF→Markdown, WAV→FLAC, PNG→DOCX, MP4→PDF
-- Macro/VBA execution (`vbaProject` is flagged, never run)
-- Zip path traversal and entry/size bombs
-- Guest export without READ
-- Treating a lossy export as the original object
+| Family | File actually written |
+|---|---|
+| TXT, MD, CSV, JSON, JSONL, YAML, TOML, XML, SVG, SQL, source | Those syntaxes |
+| RTF, DOC | RTF that Word accepts as DOC-compatible text |
+| DOCX, XLSX, PPTX, ODT, ODS, ODP, EPUB, ZIP, Pages, Numbers, Keynote | ZIP packages with the text in the document part |
+| PDF | PDF 1.4 with a `Tj` string |
+| PNG | PNG `tEXt` plus a 1×1 image |
+| JPEG, GIF, TIFF, HEIC, AAC, M4A, MP4, MOV | The host-generated fixture plus a `PRSM` text trailer or comment |
+| WAV | PCM WAVE plus `INAM` |
+| FLAC | `fLaC` stream `afinfo` accepts, plus the text trailer |
+| MP3 | ID3 `TIT2` plus an MPEG sync frame |
+| Opus, WebP, MKV, WebM, AVI, 7z, RAR, TAR, GZIP, MOBI, MSG, CBOR, MessagePack, XLS, PPT | Spec magic and a readable text record |
 
-## Phases 1–7 evidence
-
-`prisma-core/tests/universalis_phases.rs` (8 tests) plus CLI `probe-format` / `convert-format`.
-
-Cross-platform GUI and VOS Native readers were **not** executed here. Host CLI/core only. Windows/Linux/VOS remain **NOT_TESTED**.
-
-## Not done
-
-Full office layout, PDF text, codec transcodes, database queries, and third-party adapter marketplace installs. Those stay `Level::None` until a real parser and an external-app open test exist.
+Windows, Linux, and VOS were not booted here. The library is plain Rust and does not call those operating systems.

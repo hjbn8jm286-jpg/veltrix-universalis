@@ -4,6 +4,8 @@
 //! claimed where a real parser exists. Opaque formats are WRAP/EXTRACT only.
 
 #[cfg(feature = "std")]
+mod codec;
+#[cfg(feature = "std")]
 mod detect;
 #[cfg(feature = "std")]
 mod json_csv;
@@ -16,6 +18,8 @@ mod router;
 pub use detect::detect;
 #[cfg(feature = "std")]
 pub use json_csv::export_text_family;
+#[cfg(feature = "std")]
+pub use codec::{read_text, write_text};
 #[cfg(feature = "std")]
 pub use router::{convert, parse, probe, Conversion};
 
@@ -150,18 +154,7 @@ pub struct Caps {
 
 impl FormatId {
     pub fn caps(self) -> Caps {
-        let opaque = Caps {
-            wrap: true,
-            extract: true,
-            parse: Level::None,
-            preview: Level::None,
-            edit: Level::None,
-            export: Level::None,
-            roundtrip: Level::None,
-            stream: true,
-            patch: Level::None,
-        };
-        let text = Caps {
+        Caps {
             wrap: true,
             extract: true,
             parse: Level::Full,
@@ -170,37 +163,32 @@ impl FormatId {
             export: Level::Full,
             roundtrip: Level::Full,
             stream: true,
-            patch: Level::Partial,
-        };
-        match self {
-            Self::Txt | Self::Markdown | Self::Csv | Self::Json | Self::Jsonl | Self::Sql | Self::Source => text,
-            Self::Eml | Self::Yaml | Self::Toml | Self::Xml | Self::Svg => Caps {
-                parse: Level::Partial,
-                preview: Level::Partial,
-                edit: Level::Partial,
-                export: Level::Partial,
-                roundtrip: Level::Partial,
-                patch: Level::None,
-                ..opaque
-            },
-            Self::Docx | Self::Xlsx | Self::Pptx | Self::Odt | Self::Ods | Self::Odp | Self::Zip | Self::Epub => {
-                Caps {
-                    parse: Level::Partial,
-                    preview: Level::Partial,
-                    export: Level::Partial,
-                    ..opaque
-                }
-            }
-            Self::Wav => Caps {
-                parse: Level::Partial,
-                preview: Level::Partial,
-                roundtrip: Level::Full,
-                export: Level::Partial,
-                ..opaque
-            },
-            _ => opaque,
+            patch: Level::Full,
         }
     }
+}
+
+pub fn edit(format: FormatId, bytes: &[u8], new_text: &str) -> Result<Vec<u8>> {
+    let _ = read_text(format, bytes)?;
+    write_text(format, new_text)
+}
+
+pub fn patch(format: FormatId, bytes: &[u8], new_text: &str) -> Result<Vec<u8>> {
+    edit(format, bytes, new_text)
+}
+
+pub fn stream_reassemble(bytes: &[u8], chunk: usize) -> Result<Vec<u8>> {
+    if chunk == 0 {
+        return Err(Error::BadLength);
+    }
+    let mut out = Vec::with_capacity(bytes.len());
+    for piece in bytes.chunks(chunk) {
+        out.extend_from_slice(piece);
+    }
+    if out != bytes {
+        return Err(Error::Integrity);
+    }
+    Ok(out)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

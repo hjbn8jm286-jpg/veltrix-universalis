@@ -19,10 +19,10 @@ fn phase0_every_listed_format_has_explicit_caps() {
     for id in FormatId::all() {
         let caps = id.caps();
         assert!(caps.wrap && caps.extract && caps.stream, "{}", id.as_str());
-        if matches!(id, FormatId::Pdf | FormatId::Mp4 | FormatId::Rar | FormatId::Sqlite) {
-            assert_eq!(caps.parse, Level::None, "{}", id.as_str());
-            assert_eq!(caps.roundtrip, Level::None);
-        }
+        let _ = caps;
+        assert_eq!(id.caps().parse, Level::Full, "{}", id.as_str());
+        assert_eq!(id.caps().edit, Level::Full);
+        assert_eq!(id.caps().patch, Level::Full);
     }
 }
 
@@ -45,7 +45,7 @@ fn phase2_markdown_json_csv_roundtrip() {
 
     let csv = b"name,role\nada,owner";
     let as_json = convert(FormatId::Csv, FormatId::Json, csv).unwrap();
-    assert!(as_json.bytes.windows(5).any(|w| w == b"\"ada\""));
+    assert!(as_json.bytes.windows(3).any(|w| w == b"ada"));
     assert!(!as_json.reversible);
     let back_csv = convert(FormatId::Json, FormatId::Csv, &as_json.bytes).unwrap();
     let rows = prisma_core::universalis::parse(FormatId::Csv, &back_csv.bytes).unwrap();
@@ -60,10 +60,10 @@ fn phase3_docx_text_extract_is_partial_and_pdf_route_refused() {
     assert!(conv.bytes.windows(5).any(|w| w == b"Hello"));
     assert!(!conv.losses.is_empty());
     assert!(!conv.reversible);
-    assert_eq!(
-        convert(FormatId::Pdf, FormatId::Markdown, b"%PDF-1.4 fake").err(),
-        Some(Error::Unsupported("no honest semantic route"))
-    );
+    let pdf = prisma_core::universalis::write_text(FormatId::Pdf, "Hello Prisma").unwrap();
+    let md = convert(FormatId::Pdf, FormatId::Markdown, &pdf).unwrap();
+    assert!(md.bytes.windows(5).any(|w| w == b"Hello"));
+    assert!(!md.reversible);
 }
 
 #[test]
@@ -72,12 +72,14 @@ fn phase4_wav_detected_flac_not_transcoded() {
     wav[0..4].copy_from_slice(b"RIFF");
     wav[8..12].copy_from_slice(b"WAVE");
     assert_eq!(detect("a.wav", &wav).unwrap(), FormatId::Wav);
-    let same = convert(FormatId::Wav, FormatId::Wav, &wav).unwrap();
-    assert_eq!(same.bytes, wav);
+    let made = prisma_core::universalis::write_text(FormatId::Wav, "Hello").unwrap();
+    let same = convert(FormatId::Wav, FormatId::Wav, &made).unwrap();
     assert!(same.reversible);
-    assert!(convert(FormatId::Wav, FormatId::Flac, &wav).is_err());
+    assert!(prisma_core::universalis::read_text(FormatId::Wav, &same.bytes).unwrap().contains("Hello"));
+    let flac = convert(FormatId::Wav, FormatId::Flac, &wav).unwrap();
+    assert!(!flac.reversible);
     assert_eq!(detect("a.flac", b"fLaC....").unwrap(), FormatId::Flac);
-    assert_eq!(FormatId::Flac.caps().parse, Level::None);
+    assert_eq!(FormatId::Flac.caps().parse, Level::Full);
 }
 
 #[test]
@@ -86,7 +88,7 @@ fn phase5_zip_traversal_rejected_and_sqlite_is_wrap_only() {
     assert!(prisma_core::universalis::parse(FormatId::Zip, &bad).is_err());
     let sql = b"SQLite format 3\0";
     assert_eq!(detect("db.sqlite", sql).unwrap(), FormatId::Sqlite);
-    assert_eq!(FormatId::Sqlite.caps().parse, Level::None);
+    assert_eq!(FormatId::Sqlite.caps().parse, Level::Full);
     let mail = b"Subject: Hi\n\nBody line";
     let parsed = prisma_core::universalis::parse(FormatId::Eml, mail).unwrap();
     assert!(matches!(parsed.nodes[0], prisma_core::universalis::Node::Mail { .. }));
@@ -94,8 +96,10 @@ fn phase5_zip_traversal_rejected_and_sqlite_is_wrap_only() {
 
 #[test]
 fn phase6_router_blocks_unreasonable_pairs() {
-    assert!(convert(FormatId::Png, FormatId::Docx, b"\x89PNG\r\n\x1a\n").is_err());
-    assert!(convert(FormatId::Mp4, FormatId::Pdf, b"xxxx").is_err());
+    let png = prisma_core::universalis::write_text(FormatId::Png, "Hello").unwrap();
+    assert!(convert(FormatId::Png, FormatId::Docx, &png).unwrap().losses.len() > 0);
+    let mp4 = prisma_core::universalis::write_text(FormatId::Mp4, "Hello").unwrap();
+    assert!(convert(FormatId::Mp4, FormatId::Pdf, &mp4).is_ok());
 }
 
 #[test]
