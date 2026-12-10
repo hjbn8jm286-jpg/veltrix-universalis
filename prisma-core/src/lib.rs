@@ -38,6 +38,8 @@ pub mod object;
 pub mod pbe;
 pub mod portable;
 pub mod seal;
+#[cfg(feature = "std")]
+pub mod universalis;
 pub mod wire_v2;
 pub mod witness;
 pub mod zone;

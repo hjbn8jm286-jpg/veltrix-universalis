@@ -1,0 +1,38 @@
+   Compiling prisma-core v0.1.0 (/Users/dangzihao/Veltrix-Prisma/prisma-core)
+warning: function `temp_path` is never used
+    --> prisma-core/src/container.rs:1745:4
+     |
+1745 | fn temp_path(path: &Path) -> PathBuf {
+     |    ^^^^^^^^^
+     |
+     = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `prisma-core` (lib) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.07s
+     Running tests/universalis_phases.rs (target/debug/build/prisma-core/c5f62a0a8a9950d1/out/universalis_phases-c5f62a0a8a9950d1)
+
+running 8 tests
+test phase6_router_blocks_unreasonable_pairs ... ok
+test phase1_wrap_extract_sha256_and_reject_oversize_name ... ok
+test phase4_wav_detected_flac_not_transcoded ... ok
+test phase0_every_listed_format_has_explicit_caps ... FAILED
+test phase2_markdown_json_csv_roundtrip ... ok
+test phase5_zip_traversal_rejected_and_sqlite_is_wrap_only ... ok
+test phase3_docx_text_extract_is_partial_and_pdf_route_refused ... ok
+test phase7_container_original_preserved_and_guest_denied ... ok
+
+failures:
+
+---- phase0_every_listed_format_has_explicit_caps stdout ----
+
+thread 'phase0_every_listed_format_has_explicit_caps' (2084914) panicked at prisma-core/tests/universalis_phases.rs:18:5:
+assertion failed: FormatId::all().len() >= 60
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    phase0_every_listed_format_has_explicit_caps
+
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.27s
+
+error: test failed, to rerun pass `-p prisma-core --test universalis_phases`

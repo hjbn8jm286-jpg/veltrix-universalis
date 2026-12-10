@@ -1,0 +1,4 @@
+ff21f01096d3f2b4cd878a9c93ed7c65da79e3655a8f256a8aff86622a3528dd  docs/UNIVERSALIS-REPORT.md
+495473c6862f64bd9fb075a725cc2bf4b11c307e87cb21d4254c967f5d1d50b6  prisma-core/src/universalis/mod.rs
+412d81930d452c596846c8b4b38bc611a25fdb3d21f457a5c7d953db57ca4b4f  prisma-core/tests/universalis_phases.rs
+02fda9e05a38293ca8547ed6427c9880aa3fc63fd516d05aa0500b931a7cf1a4  reports/universalis-phases.txt

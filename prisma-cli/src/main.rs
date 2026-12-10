@@ -144,6 +144,40 @@ fn run(args: &[String]) -> prisma_core::Result<()> {
             recover_policy(Path::new(&path), password.as_bytes(), policy_of(args))?;
             println!("recovered {path}");
         }
+        "probe-format" => {
+            let input = need(args, "--input")?;
+            let bytes = fs::read(&input).map_err(|e| prisma_core::Error::Io(e.to_string()))?;
+            let (id, caps) = prisma_core::universalis::probe(&input, &bytes)?;
+            println!(
+                "format={} wrap={} parse={:?} export={:?} roundtrip={:?}",
+                id.as_str(),
+                caps.wrap,
+                caps.parse,
+                caps.export,
+                caps.roundtrip
+            );
+        }
+        "convert-format" => {
+            let input = need(args, "--input")?;
+            let bytes = fs::read(&input).map_err(|e| prisma_core::Error::Io(e.to_string()))?;
+            let from = prisma_core::universalis::detect(&input, &bytes)?;
+            let to_name = need(args, "--to")?;
+            let to = parse_format(&to_name)?;
+            let conv = prisma_core::universalis::convert(from, to, &bytes)?;
+            let output = need(args, "--output")?;
+            fs::write(&output, &conv.bytes).map_err(|e| prisma_core::Error::Io(e.to_string()))?;
+            println!(
+                "converted {} -> {} bytes={} losses={} reversible={}",
+                from.as_str(),
+                to.as_str(),
+                conv.bytes.len(),
+                conv.losses.len(),
+                conv.reversible
+            );
+            for loss in &conv.losses {
+                println!("loss: {loss}");
+            }
+        }
         "stage" => {
             println!(
                 "stage={STAGE} version={STAGE_VERSION} wire={WIRE_VERSION} bridge_required={}",
@@ -380,7 +414,7 @@ fn run(args: &[String]) -> prisma_core::Result<()> {
         }
         _ => {
             eprintln!(
-                "usage: prisma create|inspect|verify|import|import-cas|export|export-cas-package|ls|vista|stream|patch-cas|partition|grant|revoke|require-hwm|read|append|update|recover|stage|roles|project|blind-append|propose|transfer-manifest"
+                "usage: prisma create|inspect|verify|import|import-cas|export|export-cas-package|ls|vista|stream|patch-cas|probe-format|convert-format|partition|grant|revoke|require-hwm|read|append|update|recover|stage|roles|project|blind-append|propose|transfer-manifest"
             );
             return Err(prisma_core::Error::Unsupported("command"));
         }
@@ -411,6 +445,14 @@ fn kdf_of(args: &[String]) -> prisma_core::Result<u16> {
         Some("test-only") => Ok(KDF_TEST_ONLY),
         _ => Err(prisma_core::Error::Unsupported("kdf")),
     }
+}
+
+fn parse_format(name: &str) -> prisma_core::Result<prisma_core::universalis::FormatId> {
+    prisma_core::universalis::FormatId::all()
+        .iter()
+        .copied()
+        .find(|id| id.as_str() == name)
+        .ok_or(prisma_core::Error::Unsupported("format"))
 }
 
 fn owner() -> TestSubject {

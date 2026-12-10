@@ -222,6 +222,36 @@ impl Container {
         Ok(())
     }
 
+    /// Import original bytes without rewriting them. Structured views are separate.
+    pub fn import_original(
+        &mut self,
+        subject: &TestSubject,
+        partition: &str,
+        name: &str,
+        bytes: &[u8],
+    ) -> Result<[u8; 16]> {
+        if name.contains("..") || name.contains('\0') {
+            return Err(Error::BadLength);
+        }
+        let _ = crate::universalis::detect(name, bytes)?;
+        self.import_raw(subject, partition, name, bytes)
+    }
+
+    /// Export a converted view. Plaintext targets do not keep Prisma grants.
+    pub fn export_converted(
+        &self,
+        subject: &TestSubject,
+        partition: &str,
+        name: &str,
+        to: crate::universalis::FormatId,
+    ) -> Result<crate::universalis::Conversion> {
+        self.require_current_auth()?;
+        access::require(&self.grants, &subject.name, partition, access::READ)?;
+        let bytes = self.read_named(subject, partition, name)?;
+        let from = crate::universalis::detect(name, &bytes)?;
+        crate::universalis::convert(from, to, &bytes)
+    }
+
     pub fn import_raw(
         &mut self,
         subject: &TestSubject,
